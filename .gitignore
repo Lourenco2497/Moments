@@ -44,3 +44,6 @@ example
 
 # generated files
 .agents.md
+
+# local-only worklog (never push to GitHub)
+worklog.md
