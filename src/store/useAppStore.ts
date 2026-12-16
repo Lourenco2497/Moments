@@ -1,109 +1,349 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
-import { MOCK_MOMENTS, MOCK_USER } from '@/mocks/data';
-import { Moment, User, WalkSession } from '@/types/models';
+import { createJSONStorage, persist, StateStorage } from 'zustand/middleware';
+import {
+  MOCK_COMMENTS,
+  MOCK_MOMENTS,
+  MOCK_NOTIFICATIONS,
+  MOCK_ROUTES,
+  MOCK_USER,
+} from '@/mocks/data';
+import {
+  AppNotification,
+  CompletedWalk,
+  DemoFlags,
+  Moment,
+  MomentComment,
+  User,
+  WalkSession,
+} from '@/types/models';
 
-interface AppState {
+const memoryFallback = new Map<string, string>();
+const isNodeTestEnv = typeof window === 'undefined';
+
+const safeStorage: StateStorage = {
+  getItem: async (name) => {
+    if (isNodeTestEnv) return memoryFallback.get(name) ?? null;
+    return AsyncStorage.getItem(name);
+  },
+  setItem: async (name, value) => {
+    if (isNodeTestEnv) {
+      memoryFallback.set(name, value);
+      return;
+    }
+    await AsyncStorage.setItem(name, value);
+  },
+  removeItem: async (name) => {
+    if (isNodeTestEnv) {
+      memoryFallback.delete(name);
+      return;
+    }
+    await AsyncStorage.removeItem(name);
+  },
+};
+
+export interface AppState {
   currentUser: User | null;
   moments: Moment[];
+  commentsByMomentId: Record<string, MomentComment[]>;
   savedRouteIds: string[];
+  savedPlaceIds: string[];
   activeWalk: WalkSession | null;
-  loginDemo: () => void;
+  completedWalks: CompletedWalk[];
+  joinedGroupIds: string[];
+  rsvpEventIds: string[];
+  joinedChallengeIds: string[];
+  notifications: AppNotification[];
+  notificationsEnabled: boolean;
+  demoFlags: DemoFlags;
+  toastMessage: string | null;
+
+  loginDemo: (user?: User) => void;
   logout: () => void;
+  updateProfile: (patch: Pick<User, 'name' | 'handle'>) => void;
+  setNotificationsEnabled: (enabled: boolean) => void;
+  markAllNotificationsRead: () => void;
+
   toggleSaveRoute: (routeId: string) => void;
+  toggleSavePlace: (placeId: string) => void;
   toggleLikeMoment: (momentId: string) => void;
+  addComment: (momentId: string, comment: MomentComment) => void;
   addMoment: (moment: Moment) => void;
+
   startWalk: (routeId: string, routeTitle: string, distanceTotalKm: number) => void;
+  tickWalk: () => void;
   togglePauseWalk: () => void;
-  finishWalk: () => void;
+  finishWalk: () => CompletedWalk | null;
+
+  toggleJoinGroup: (groupId: string) => void;
+  toggleRsvpEvent: (eventId: string) => void;
+  toggleJoinChallenge: (challengeId: string) => void;
+
+  setDemoFlag: <K extends keyof DemoFlags>(key: K, value: DemoFlags[K]) => void;
+  showToast: (message: string | null) => void;
   resetDemo: () => void;
 }
 
-export const useAppStore = create<AppState>((set) => ({
+const initialSeedState = {
   currentUser: MOCK_USER,
   moments: MOCK_MOMENTS,
+  commentsByMomentId: MOCK_COMMENTS,
   savedRouteIds: ['route-passadicos-ria'],
-  activeWalk: null,
+  savedPlaceIds: [] as string[],
+  activeWalk: null as WalkSession | null,
+  completedWalks: [] as CompletedWalk[],
+  joinedGroupIds: ['grp-1'],
+  rsvpEventIds: [] as string[],
+  joinedChallengeIds: ['challenge-pedais'],
+  notifications: MOCK_NOTIFICATIONS,
+  notificationsEnabled: true,
+  demoFlags: {
+    simulateNoGps: false,
+    simulateNetworkFailure: false,
+  },
+  toastMessage: null as string | null,
+};
 
-  loginDemo: () => set({ currentUser: MOCK_USER }),
-  logout: () => set({ currentUser: null, activeWalk: null }),
+export const useAppStore = create<AppState>()(
+  persist(
+    (set, get) => ({
+      ...initialSeedState,
 
-  toggleSaveRoute: (routeId) =>
-    set((state) => ({
-      savedRouteIds: state.savedRouteIds.includes(routeId)
-        ? state.savedRouteIds.filter((id) => id !== routeId)
-        : [...state.savedRouteIds, routeId],
-    })),
+      loginDemo: (user) => set({ currentUser: user ?? MOCK_USER }),
+      logout: () => set({ currentUser: null, activeWalk: null }),
 
-  toggleLikeMoment: (momentId) =>
-    set((state) => ({
-      moments: state.moments.map((m) =>
-        m.id === momentId
-          ? {
-              ...m,
-              likedByMe: !m.likedByMe,
-              likesCount: m.likedByMe ? Math.max(0, m.likesCount - 1) : m.likesCount + 1,
-            }
-          : m
-      ),
-    })),
+      updateProfile: (patch) =>
+        set((state) => ({
+          currentUser: state.currentUser ? { ...state.currentUser, ...patch } : null,
+        })),
 
-  addMoment: (moment) =>
-    set((state) => ({
-      moments: [moment, ...state.moments],
-      currentUser: state.currentUser
-        ? {
-            ...state.currentUser,
-            stats: {
-              ...state.currentUser.stats,
-              momentsCount: state.currentUser.stats.momentsCount + 1,
+      setNotificationsEnabled: (enabled) => set({ notificationsEnabled: enabled }),
+
+      markAllNotificationsRead: () =>
+        set((state) => ({
+          notifications: state.notifications.map((n) => ({ ...n, read: true })),
+        })),
+
+      toggleSaveRoute: (routeId) =>
+        set((state) => {
+          const exists = state.savedRouteIds.includes(routeId);
+          return {
+            savedRouteIds: exists
+              ? state.savedRouteIds.filter((id) => id !== routeId)
+              : [...state.savedRouteIds, routeId],
+            toastMessage: exists
+              ? 'Percurso removido dos guardados'
+              : 'Percurso guardado nos favoritos',
+          };
+        }),
+
+      toggleSavePlace: (placeId) =>
+        set((state) => {
+          const exists = state.savedPlaceIds.includes(placeId);
+          return {
+            savedPlaceIds: exists
+              ? state.savedPlaceIds.filter((id) => id !== placeId)
+              : [...state.savedPlaceIds, placeId],
+            toastMessage: exists ? 'Local removido dos guardados' : 'Local guardado nos favoritos',
+          };
+        }),
+
+      toggleLikeMoment: (momentId) =>
+        set((state) => ({
+          moments: state.moments.map((m) =>
+            m.id === momentId
+              ? {
+                  ...m,
+                  likedByMe: !m.likedByMe,
+                  likesCount: m.likedByMe ? Math.max(0, m.likesCount - 1) : m.likesCount + 1,
+                }
+              : m
+          ),
+        })),
+
+      addComment: (momentId, comment) =>
+        set((state) => {
+          const prev = state.commentsByMomentId[momentId] ?? [];
+          return {
+            commentsByMomentId: {
+              ...state.commentsByMomentId,
+              [momentId]: [...prev, comment],
             },
-          }
-        : null,
-    })),
+            moments: state.moments.map((m) =>
+              m.id === momentId ? { ...m, commentsCount: m.commentsCount + 1 } : m
+            ),
+            toastMessage: 'Comentário publicado',
+          };
+        }),
 
-  startWalk: (routeId, routeTitle, distanceTotalKm) =>
-    set({
-      activeWalk: {
-        routeId,
-        routeTitle,
-        startedAt: new Date().toISOString(),
-        status: 'active',
-        distanceDoneKm: 0,
-        distanceTotalKm,
-      },
-    }),
+      addMoment: (moment) =>
+        set((state) => ({
+          moments: [moment, ...state.moments],
+          activeWalk: state.activeWalk
+            ? {
+                ...state.activeWalk,
+                momentsCapturedCount: state.activeWalk.momentsCapturedCount + 1,
+              }
+            : null,
+          currentUser: state.currentUser
+            ? {
+                ...state.currentUser,
+                stats: {
+                  ...state.currentUser.stats,
+                  momentsCount: state.currentUser.stats.momentsCount + 1,
+                },
+              }
+            : null,
+        })),
 
-  togglePauseWalk: () =>
-    set((state) =>
-      state.activeWalk
-        ? {
+      startWalk: (routeId, routeTitle, distanceTotalKm) =>
+        set({
+          activeWalk: {
+            routeId,
+            routeTitle,
+            startedAt: new Date().toISOString(),
+            status: 'active',
+            trackIndex: 0,
+            distanceDoneKm: 0,
+            distanceTotalKm,
+            elapsedSeconds: 0,
+            momentsCapturedCount: 0,
+          },
+          toastMessage: `Percurso iniciado: ${routeTitle}`,
+        }),
+
+      tickWalk: () =>
+        set((state) => {
+          const walk = state.activeWalk;
+          if (!walk || walk.status !== 'active') return state;
+          const route = MOCK_ROUTES.find((r) => r.id === walk.routeId);
+          const maxIndex = Math.max(0, (route?.geometry.coordinates.length ?? 2) - 1);
+          const nextIndex = Math.min(maxIndex, walk.trackIndex + 1);
+          const nextDistance = Math.min(
+            walk.distanceTotalKm,
+            Number((walk.distanceDoneKm + 0.08).toFixed(2))
+          );
+          return {
             activeWalk: {
-              ...state.activeWalk,
-              status: state.activeWalk.status === 'active' ? 'paused' : 'active',
+              ...walk,
+              trackIndex: nextIndex,
+              distanceDoneKm: nextDistance,
+              elapsedSeconds: walk.elapsedSeconds + 2,
             },
-          }
-        : state
-    ),
+          };
+        }),
 
-  finishWalk: () =>
-    set((state) => ({
-      activeWalk: null,
-      currentUser: state.currentUser
-        ? {
-            ...state.currentUser,
-            stats: {
-              ...state.currentUser.stats,
-              routesCompleted: state.currentUser.stats.routesCompleted + 1,
-            },
-          }
-        : null,
-    })),
+      togglePauseWalk: () =>
+        set((state) =>
+          state.activeWalk
+            ? {
+                activeWalk: {
+                  ...state.activeWalk,
+                  status: state.activeWalk.status === 'active' ? 'paused' : 'active',
+                },
+              }
+            : state
+        ),
 
-  resetDemo: () =>
-    set({
-      currentUser: MOCK_USER,
-      moments: MOCK_MOMENTS,
-      savedRouteIds: ['route-passadicos-ria'],
-      activeWalk: null,
+      finishWalk: () => {
+        const walk = get().activeWalk;
+        if (!walk) return null;
+        const completed: CompletedWalk = {
+          id: `walk-${Date.now()}`,
+          routeId: walk.routeId,
+          routeTitle: walk.routeTitle,
+          completedAt: new Date().toISOString(),
+          distanceKm: walk.distanceDoneKm > 0 ? walk.distanceDoneKm : 0.4,
+          durationSeconds: walk.elapsedSeconds > 0 ? walk.elapsedSeconds : 60,
+          momentsCapturedCount: walk.momentsCapturedCount,
+        };
+        set((state) => ({
+          activeWalk: null,
+          completedWalks: [completed, ...state.completedWalks],
+          currentUser: state.currentUser
+            ? {
+                ...state.currentUser,
+                stats: {
+                  ...state.currentUser.stats,
+                  routesCompleted: state.currentUser.stats.routesCompleted + 1,
+                },
+              }
+            : null,
+          toastMessage: 'Passeio guardado no teu perfil',
+        }));
+        return completed;
+      },
+
+      toggleJoinGroup: (groupId) =>
+        set((state) => {
+          const joined = state.joinedGroupIds.includes(groupId);
+          return {
+            joinedGroupIds: joined
+              ? state.joinedGroupIds.filter((id) => id !== groupId)
+              : [...state.joinedGroupIds, groupId],
+            toastMessage: joined ? 'Saíste do grupo' : 'Adesão ao grupo confirmada',
+          };
+        }),
+
+      toggleRsvpEvent: (eventId) =>
+        set((state) => {
+          const going = state.rsvpEventIds.includes(eventId);
+          return {
+            rsvpEventIds: going
+              ? state.rsvpEventIds.filter((id) => id !== eventId)
+              : [...state.rsvpEventIds, eventId],
+            toastMessage: going ? 'Presença cancelada' : 'Presença confirmada no evento',
+          };
+        }),
+
+      toggleJoinChallenge: (challengeId) =>
+        set((state) => {
+          const active = state.joinedChallengeIds.includes(challengeId);
+          return {
+            joinedChallengeIds: active
+              ? state.joinedChallengeIds.filter((id) => id !== challengeId)
+              : [...state.joinedChallengeIds, challengeId],
+            toastMessage: active
+              ? 'Participação no desafio removida'
+              : 'A participar no desafio!',
+          };
+        }),
+
+      setDemoFlag: (key, value) =>
+        set((state) => ({
+          demoFlags: {
+            ...state.demoFlags,
+            [key]: value,
+          },
+        })),
+
+      showToast: (message) => set({ toastMessage: message }),
+
+      resetDemo: () =>
+        set({
+          ...initialSeedState,
+          toastMessage: 'Dados de demonstração repostos',
+        }),
     }),
-}));
+    {
+      name: 'moments-store-v1',
+      version: 1,
+      storage: createJSONStorage(() => safeStorage),
+      partialize: (state) => ({
+        currentUser: state.currentUser,
+        moments: state.moments,
+        commentsByMomentId: state.commentsByMomentId,
+        savedRouteIds: state.savedRouteIds,
+        savedPlaceIds: state.savedPlaceIds,
+        activeWalk: state.activeWalk,
+        completedWalks: state.completedWalks,
+        joinedGroupIds: state.joinedGroupIds,
+        rsvpEventIds: state.rsvpEventIds,
+        joinedChallengeIds: state.joinedChallengeIds,
+        notifications: state.notifications,
+        notificationsEnabled: state.notificationsEnabled,
+        demoFlags: state.demoFlags,
+      }),
+    }
+  )
+);
