@@ -1,16 +1,28 @@
 export const COLORS = {
-  primary: '#0D5931', // Verde escuro (principal)
-  secondary: '#89B85A', // Verde claro revisto (Figma / Pitch #2)
-  secondaryAlt: '#9ED16B', // Verde claro legado (manter apenas se necessário)
-  accent: '#FFAF42', // Laranja
-  neutral: '#544A38', // Castanho
-  text: '#2D3236', // Texto principal
-  textMuted: '#647078',
-  background: '#F8FAF8',
+  primary: '#0D5931',
+  primaryPressed: '#094023',
+  secondary: '#89B85A',
+  lightGreen: '#9ED16B',
+  tintGreen: '#E6F0E2',
+  tintSoft: '#F0F5EE',
+  accent: '#FFAF42',
+  neutral: '#544A38',
+  text: '#2D3236',
+  textMuted: '#4D5C57',
+  background: '#F6FAFF',
   surface: '#FFFFFF',
-  surfaceTint: '#EFF5F0',
-  border: '#DCE5DF',
-  danger: '#C93B3B',
+  border: '#D7E1DA',
+  borderSubtle: '#EAEEF3',
+  danger: '#912924',
+  dangerBorder: '#D9ADA6',
+  scrim: 'rgba(10, 31, 20, 0.45)',
+} as const;
+
+export const POI_COLORS = {
+  Património: '#7C684C',
+  Natureza: '#668849',
+  Miradouro: '#0D5931',
+  Apoio: '#54738C',
 } as const;
 
 export const FONTS = {
@@ -22,10 +34,11 @@ export const FONTS = {
 } as const;
 
 export const RADIUS = {
-  sm: 8,
-  md: 12,
-  lg: 16,
-  pill: 999,
+  sm: 6,
+  md: 10,
+  lg: 12,
+  xl: 24,
+  pill: 9999,
 } as const;
 
 export const SPACING = {
@@ -33,4 +46,5 @@ export const SPACING = {
   sm: 8,
   md: 16,
   lg: 24,
+  xl: 32,
 } as const;

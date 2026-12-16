@@ -1,12 +1,14 @@
-export interface Coordinate {
-  latitude: number;
-  longitude: number;
-}
+import { GeoLineString, GeoPoint, LatLng } from './geo';
+
+export type Coordinate = LatLng;
+
+export type PoiCategory = 'Património' | 'Miradouro' | 'Natureza' | 'Apoio';
 
 export interface User {
   id: string;
   name: string;
   handle: string;
+  email: string;
   location: string;
   memberSince: string;
   bio: string;
@@ -29,16 +31,17 @@ export interface TrailRoute {
   surface: string;
   summary: string;
   tips: string[];
-  coordinates: Coordinate[];
+  geometry: GeoLineString;
   momentsCount: number;
+  coverKey: string;
 }
 
 export interface PointOfInterest {
   id: string;
   name: string;
-  category: 'Património' | 'Natureza' | 'Miradouro' | 'Apoio';
+  category: PoiCategory;
   summary: string;
-  coordinate: Coordinate;
+  geometry: GeoPoint;
   routeId?: string;
 }
 
@@ -46,20 +49,30 @@ export interface Moment {
   id: string;
   title: string;
   description: string;
-  imageUri: string;
+  imageUri: string | number;
+  mediaType: 'photo' | 'video';
   authorId: string;
   authorName: string;
   authorHandle: string;
   routeId?: string;
   routeName?: string;
   locationName: string;
-  coordinate: Coordinate;
+  geometry: GeoPoint;
   category?: string;
-  visibility?: 'public' | 'private';
+  visibility: 'public' | 'private';
   createdAt: string;
   likesCount: number;
   likedByMe?: boolean;
   commentsCount: number;
+}
+
+export interface MomentComment {
+  id: string;
+  momentId: string;
+  authorName: string;
+  authorHandle: string;
+  text: string;
+  createdAt: string;
 }
 
 export interface WalkSession {
@@ -67,6 +80,78 @@ export interface WalkSession {
   routeTitle: string;
   startedAt: string;
   status: 'active' | 'paused';
+  trackIndex: number;
   distanceDoneKm: number;
   distanceTotalKm: number;
+  elapsedSeconds: number;
+  momentsCapturedCount: number;
+}
+
+export interface CompletedWalk {
+  id: string;
+  routeId: string;
+  routeTitle: string;
+  completedAt: string;
+  distanceKm: number;
+  durationSeconds: number;
+  momentsCapturedCount: number;
+}
+
+export interface CommunityGroup {
+  id: string;
+  name: string;
+  topic: string;
+  membersCount: number;
+  description: string;
+  routeId?: string;
+}
+
+export interface CommunityEvent {
+  id: string;
+  title: string;
+  dateLabel: string;
+  place: string;
+  organizer: string;
+  participantsCount: number;
+  category: string;
+  routeId?: string;
+}
+
+export interface Challenge {
+  id: string;
+  title: string;
+  description: string;
+  progressKm: number;
+  goalKm: number;
+  daysLeft: number;
+  participantsCount: number;
+}
+
+export interface AppNotification {
+  id: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  read: boolean;
+  targetType?: 'moment' | 'route' | 'community';
+  targetId?: string;
+}
+
+export interface PublishDraft {
+  imageUri: string | number;
+  mediaType: 'photo' | 'video';
+  saveToGallery: boolean;
+  title: string;
+  description: string;
+  category?: string;
+  visibility: 'public' | 'private';
+  locationName: string;
+  coordinate: LatLng;
+  routeId?: string;
+  routeName?: string;
+}
+
+export interface DemoFlags {
+  simulateNoGps: boolean;
+  simulateNetworkFailure: boolean;
 }
