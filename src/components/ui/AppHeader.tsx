@@ -1,7 +1,9 @@
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { ArrowLeft, Bell, Search, User } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAppStore } from '@/store/useAppStore';
+import { BRAND_ASSETS } from '@/theme/assets';
 import { COLORS, FONTS, RADIUS, SPACING } from '@/theme/tokens';
 
 interface AppHeaderProps {
@@ -51,9 +53,7 @@ export function AppHeader({
   return (
     <View style={styles.container}>
       <View style={styles.left}>
-        <View style={styles.logoBadge}>
-          <Text style={styles.logoText}>M</Text>
-        </View>
+        <Image source={BRAND_ASSETS.icon} style={styles.logoIcon} contentFit="contain" />
         {title ? (
           <Text style={styles.brandTitle} numberOfLines={1}>
             {title}
@@ -108,19 +108,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  logoBadge: {
+  logoIcon: {
     width: 36,
     height: 36,
     borderRadius: RADIUS.md,
-    borderCurve: 'continuous',
-    backgroundColor: COLORS.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoText: {
-    fontFamily: FONTS.brand,
-    fontSize: 20,
-    color: COLORS.surface,
   },
   brandTitle: {
     fontFamily: FONTS.heading,

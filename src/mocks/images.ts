@@ -12,5 +12,3 @@ export const MOCK_IMAGES = {
 } as const;
 
 export type MockImageKey = keyof typeof MOCK_IMAGES;
-
-export const LOGO_LETTERING = require('../../assets/images/moments-lettering.png') as number;
