@@ -7,7 +7,7 @@ import { COLORS, FONTS } from '@/theme/tokens';
 
 export default function TabsLayout() {
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.surface }} edges={['top']}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }} edges={['top']}>
       <View style={{ flex: 1 }}>
         <ActiveWalkBanner />
         <Tabs
@@ -21,7 +21,7 @@ export default function TabsLayout() {
             },
             tabBarStyle: {
               backgroundColor: COLORS.surface,
-              borderTopColor: COLORS.border,
+              borderTopColor: COLORS.borderSubtle,
               height: 62,
               paddingBottom: 8,
               paddingTop: 6,

@@ -13,7 +13,7 @@ export default function PerfilScreen() {
 
   return (
     <View style={styles.screen}>
-      <AppHeader title="Perfil" />
+      <AppHeader variant="brand" title="Perfil" />
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.profileCard}>
           <Text style={styles.name}>{user.name}</Text>
@@ -77,7 +77,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: COLORS.surfaceTint,
+    backgroundColor: COLORS.tintSoft,
     paddingVertical: 12,
     borderRadius: RADIUS.md,
     borderWidth: 1,
