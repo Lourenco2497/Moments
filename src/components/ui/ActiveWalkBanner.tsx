@@ -1,9 +1,11 @@
+import { useRouter } from 'expo-router';
 import { Navigation } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAppStore } from '@/store/useAppStore';
 import { COLORS, FONTS, RADIUS, SPACING } from '@/theme/tokens';
 
 export function ActiveWalkBanner() {
+  const router = useRouter();
   const activeWalk = useAppStore((s) => s.activeWalk);
   const togglePauseWalk = useAppStore((s) => s.togglePauseWalk);
   const finishWalk = useAppStore((s) => s.finishWalk);
@@ -11,34 +13,56 @@ export function ActiveWalkBanner() {
   if (!activeWalk) return null;
 
   return (
-    <View style={styles.banner}>
-      <View style={styles.info}>
-        <Navigation size={16} color={COLORS.surface} />
-        <View style={styles.texts}>
-          <Text style={styles.label} numberOfLines={1}>
-            {activeWalk.status === 'paused' ? 'Passeio em pausa' : 'Percurso em curso'} · {activeWalk.routeTitle}
-          </Text>
+    <View style={styles.outer}>
+      <Pressable
+        onPress={() =>
+          router.push({ pathname: '/route/[id]', params: { id: activeWalk.routeId } })
+        }
+        style={styles.banner}>
+        <View style={styles.info}>
+          <View style={styles.iconCircle}>
+            <Navigation size={15} color={COLORS.primary} />
+          </View>
+          <View style={styles.texts}>
+            <Text style={styles.statusLabel}>
+              {activeWalk.status === 'paused' ? 'Passeio em pausa' : 'Percurso em curso'} ·{' '}
+              {activeWalk.distanceDoneKm.toFixed(1)} km
+            </Text>
+            <Text style={styles.routeLabel} numberOfLines={1}>
+              {activeWalk.routeTitle}
+            </Text>
+          </View>
         </View>
-      </View>
-      <View style={styles.actions}>
-        <Pressable onPress={togglePauseWalk} style={styles.secondaryBtn}>
-          <Text style={styles.secondaryBtnText}>
-            {activeWalk.status === 'paused' ? 'Retomar' : 'Pausar'}
-          </Text>
-        </Pressable>
-        <Pressable onPress={finishWalk} style={styles.finishBtn}>
-          <Text style={styles.finishBtnText}>Terminar</Text>
-        </Pressable>
-      </View>
+
+        <View style={styles.actions}>
+          <Pressable onPress={togglePauseWalk} style={styles.resumeBtn}>
+            <Text style={styles.resumeText}>
+              {activeWalk.status === 'paused' ? 'Retomar' : 'Pausar'}
+            </Text>
+          </Pressable>
+          <Pressable onPress={() => finishWalk()} style={styles.finishBtn}>
+            <Text style={styles.finishText}>Terminar</Text>
+          </Pressable>
+        </View>
+      </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  banner: {
-    backgroundColor: COLORS.primary,
+  outer: {
+    backgroundColor: COLORS.background,
     paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
+    paddingVertical: SPACING.xs,
+  },
+  banner: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderCurve: 'continuous',
+    borderWidth: 1.5,
+    borderColor: COLORS.primary,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -48,40 +72,54 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
+    gap: 8,
+  },
+  iconCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.tintGreen,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   texts: {
     flex: 1,
   },
-  label: {
-    fontFamily: FONTS.subheading,
-    fontSize: 13,
-    color: COLORS.surface,
+  statusLabel: {
+    fontFamily: FONTS.heading,
+    fontSize: 12,
+    color: COLORS.primary,
+  },
+  routeLabel: {
+    fontFamily: FONTS.body,
+    fontSize: 11,
+    color: COLORS.textMuted,
   },
   actions: {
     flexDirection: 'row',
     gap: 6,
   },
-  secondaryBtn: {
-    backgroundColor: COLORS.secondary,
+  resumeBtn: {
+    backgroundColor: COLORS.tintGreen,
     paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.pill,
+    paddingVertical: 6,
+    borderRadius: RADIUS.sm,
   },
-  secondaryBtnText: {
-    fontFamily: FONTS.subheading,
+  resumeText: {
+    fontFamily: FONTS.heading,
     fontSize: 12,
     color: COLORS.primary,
   },
   finishBtn: {
-    backgroundColor: COLORS.accent,
+    borderWidth: 1,
+    borderColor: COLORS.dangerBorder,
     paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.pill,
+    paddingVertical: 6,
+    borderRadius: RADIUS.sm,
   },
-  finishBtnText: {
-    fontFamily: FONTS.subheading,
+  finishText: {
+    fontFamily: FONTS.heading,
     fontSize: 12,
-    color: COLORS.text,
+    color: COLORS.danger,
   },
 });
