@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Bookmark, Clock, Compass, Play, Route, Share2, Sparkles } from 'lucide-react-native';
@@ -5,16 +6,18 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MomentsMap } from '@/components/map/MomentsMap';
+import { resolveMapImageUri } from '@/components/map/resolveImageUri';
 import { AppHeader } from '@/components/ui/AppHeader';
 import { Button } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { ModalDialog } from '@/components/ui/ModalDialog';
 import { MomentCard } from '@/components/ui/MomentCard';
 import { routesService } from '@/services/routesService';
 import { useAppStore } from '@/store/useAppStore';
 import { COLORS, FONTS, RADIUS, SPACING } from '@/theme/tokens';
 import { lineToLatLngs, toLatLng } from '@/types/geo';
-import { TrailRoute } from '@/types/models';
+import { Moment, TrailRoute } from '@/types/models';
 
 const ROUTE_MOMENT_FILTERS = ['Todas as fotos', 'Paisagem', 'Observação de fauna', 'Pôr do sol', 'Ciclismo', 'Em família'];
 
@@ -23,6 +26,7 @@ export default function RouteDetailScreen() {
   const router = useRouter();
   const [route, setRoute] = useState<TrailRoute | null>(null);
   const [categoryFilter, setCategoryFilter] = useState('Todas as fotos');
+  const [clusterMoments, setClusterMoments] = useState<Moment[]>([]);
 
   const moments = useAppStore((s) => s.moments);
   const savedRouteIds = useAppStore((s) => s.savedRouteIds);
@@ -113,14 +117,22 @@ export default function RouteDetailScreen() {
               id: m.id,
               title: m.title,
               coord: toLatLng(m.geometry),
+              imageUrl: resolveMapImageUri(m.imageUri, m.thumbnailUri),
             }))}
             selectedRouteId={route.id}
             focusBoundsCoords={coords}
             showPois={false}
             interactiveControls={false}
-            onSelectMoment={(mId) =>
-              router.push({ pathname: '/moment/[id]', params: { id: mId } })
-            }
+            onSelectMomentCluster={(ids) => {
+              if (ids.length === 1) {
+                router.push({ pathname: '/moment/[id]', params: { id: ids[0] } });
+                return;
+              }
+              const matched = ids
+                .map((mId) => routeMoments.find((m) => m.id === mId))
+                .filter((m): m is Moment => Boolean(m));
+              setClusterMoments(matched);
+            }}
           />
           <View style={styles.mapFooter}>
             <Text style={styles.surfaceText}>Piso: {route.surface}</Text>
@@ -209,6 +221,37 @@ export default function RouteDetailScreen() {
           <Share2 size={20} color={COLORS.text} />
         </Pressable>
       </View>
+
+      <ModalDialog
+        visible={clusterMoments.length > 0}
+        title={`${clusterMoments.length} momentos neste local`}
+        onClose={() => setClusterMoments([])}>
+        <View style={styles.clusterList}>
+          {clusterMoments.map((m) => (
+            <Pressable
+              key={m.id}
+              onPress={() => {
+                setClusterMoments([]);
+                router.push({ pathname: '/moment/[id]', params: { id: m.id } });
+              }}
+              style={styles.clusterRow}>
+              <Image
+                source={typeof m.imageUri === 'number' ? m.imageUri : { uri: m.imageUri }}
+                style={styles.clusterThumb}
+                contentFit="cover"
+              />
+              <View style={styles.clusterTexts}>
+                <Text style={styles.clusterTitle} numberOfLines={1}>
+                  {m.title}
+                </Text>
+                <Text style={styles.clusterSub} numberOfLines={1}>
+                  {m.authorName} · {m.locationName}
+                </Text>
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      </ModalDialog>
     </SafeAreaView>
   );
 }
@@ -298,4 +341,19 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.tintGreen,
     borderColor: COLORS.primary,
   },
+  clusterList: { gap: 8 },
+  clusterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: COLORS.background,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 8,
+  },
+  clusterThumb: { width: 52, height: 52, borderRadius: RADIUS.sm, backgroundColor: COLORS.tintGreen },
+  clusterTexts: { flex: 1, gap: 2 },
+  clusterTitle: { fontFamily: FONTS.heading, fontSize: 14, color: COLORS.primary },
+  clusterSub: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textMuted },
 });

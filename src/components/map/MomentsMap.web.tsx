@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { COLORS, FONTS, RADIUS, SPACING } from '@/theme/tokens';
 import { LatLng } from '@/types/geo';
 import { buildLeafletHtml } from './leafletTemplate';
+import { clusterMapMoments } from './momentClustering';
 import { MomentsMapProps } from './MomentsMap.types';
 
 export function MomentsMap({
@@ -24,6 +25,7 @@ export function MomentsMap({
   onSelectRoute,
   onSelectPoi,
   onSelectMoment,
+  onSelectMomentCluster,
   onPickCoord,
   onMapTap,
 }: MomentsMapProps) {
@@ -33,11 +35,13 @@ export function MomentsMap({
 
   const html = useMemo(() => buildLeafletHtml(), []);
 
+  const momentClusters = useMemo(() => clusterMapMoments(moments), [moments]);
+
   const payload = useMemo(
     () => ({
       routes,
       pois,
-      moments,
+      momentClusters,
       selectedRouteId,
       selectedPoiId,
       userCoord,
@@ -51,7 +55,7 @@ export function MomentsMap({
     [
       routes,
       pois,
-      moments,
+      momentClusters,
       selectedRouteId,
       selectedPoiId,
       userCoord,
@@ -77,6 +81,12 @@ export function MomentsMap({
           onSelectRoute?.(msg.payload.id);
         } else if (msg.type === 'selectPoi' && typeof msg.payload?.id === 'string') {
           onSelectPoi?.(msg.payload.id);
+        } else if (msg.type === 'selectMomentCluster' && Array.isArray(msg.payload?.ids)) {
+          const ids = msg.payload.ids.filter((v): v is string => typeof v === 'string');
+          onSelectMomentCluster?.(ids);
+          if (ids.length === 1) {
+            onSelectMoment?.(ids[0]);
+          }
         } else if (msg.type === 'selectMoment' && typeof msg.payload?.id === 'string') {
           onSelectMoment?.(msg.payload.id);
         } else if (
@@ -94,7 +104,7 @@ export function MomentsMap({
     };
     window.addEventListener('message', handler);
     return () => window.removeEventListener('message', handler);
-  }, [onSelectRoute, onSelectPoi, onSelectMoment, onPickCoord, onMapTap]);
+  }, [onSelectRoute, onSelectPoi, onSelectMoment, onSelectMomentCluster, onPickCoord, onMapTap]);
 
   useEffect(() => {
     if (!ready) return;

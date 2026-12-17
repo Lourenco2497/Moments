@@ -1,11 +1,22 @@
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { ArrowUp, Bookmark, Camera, Compass, Pause, Play, X } from 'lucide-react-native';
+import {
+  ArrowUp,
+  Bookmark,
+  Camera,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  Pause,
+  Play,
+  X,
+} from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MomentsMap } from '@/components/map/MomentsMap';
+import { resolveMapImageUri } from '@/components/map/resolveImageUri';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ModalDialog } from '@/components/ui/ModalDialog';
@@ -26,9 +37,12 @@ export default function ActiveWalkScreen() {
   const toggleSavePlace = useAppStore((s) => s.toggleSavePlace);
   const finishWalk = useAppStore((s) => s.finishWalk);
 
-  const [popupMoment, setPopupMoment] = useState<Moment | null>(null);
+  const [popupMoments, setPopupMoments] = useState<Moment[]>([]);
+  const [popupIndex, setPopupIndex] = useState(0);
   const [detailMoment, setDetailMoment] = useState<Moment | null>(null);
   const [confirmFinishVisible, setConfirmFinishVisible] = useState(false);
+
+  const popupMoment = popupMoments[popupIndex] ?? null;
 
   const route = useMemo(
     () => (activeWalk ? MOCK_ROUTES.find((r) => r.id === activeWalk.routeId) ?? null : null),
@@ -139,6 +153,7 @@ export default function ActiveWalkScreen() {
             id: m.id,
             title: m.title,
             coord: toLatLng(m.geometry),
+            imageUrl: resolveMapImageUri(m.imageUri, m.thumbnailUri),
           }))}
           selectedRouteId={route.id}
           userCoord={userCoord}
@@ -146,11 +161,14 @@ export default function ActiveWalkScreen() {
           focusBoundsCoords={activeWalk.trackIndex === 0 ? coords : null}
           showPois={false}
           interactiveControls={false}
-          onSelectMoment={(mId) => {
-            const found = routeMoments.find((m) => m.id === mId) ?? null;
-            setPopupMoment(found);
+          onSelectMomentCluster={(ids) => {
+            const matched = ids
+              .map((id) => routeMoments.find((m) => m.id === id))
+              .filter((m): m is Moment => Boolean(m));
+            setPopupMoments(matched);
+            setPopupIndex(0);
           }}
-          onMapTap={() => setPopupMoment(null)}
+          onMapTap={() => setPopupMoments([])}
         />
 
         {/* Direction / Paused Overlay Card */}
@@ -197,17 +215,21 @@ export default function ActiveWalkScreen() {
           </Pressable>
         ) : null}
 
-        {/* Floating Moment Pop-up (Figma 523:84) */}
+        {/* Floating Moment / Stacked Cluster Pop-up (Figma 523:84) */}
         {popupMoment ? (
           <View style={styles.popupWrap}>
             <View style={styles.popupCard}>
               <Pressable
-                onPress={() => setPopupMoment(null)}
+                onPress={() => setPopupMoments([])}
                 style={styles.popupClose}
                 accessibilityLabel="Fechar pop-up">
                 <X size={16} color={COLORS.primary} />
               </Pressable>
-              <Text style={styles.popupOverline}>PERTO DE TI · 120 M</Text>
+              <Text style={styles.popupOverline}>
+                {popupMoments.length > 1
+                  ? `${popupMoments.length} MOMENTOS NESTE LOCAL · ${popupIndex + 1}/${popupMoments.length}`
+                  : 'PERTO DE TI · 120 M'}
+              </Text>
               <View style={styles.popupRow}>
                 <Image
                   source={
@@ -237,15 +259,39 @@ export default function ActiveWalkScreen() {
                 <Text style={styles.popupAuthor} numberOfLines={1}>
                   {popupMoment.authorName} · {formatRelativeTime(popupMoment.createdAt)}
                 </Text>
-                <Pressable
-                  onPress={() => {
-                    const target = popupMoment;
-                    setPopupMoment(null);
-                    setDetailMoment(target);
-                  }}
-                  style={styles.popupViewBtn}>
-                  <Text style={styles.popupViewText}>Ver momento</Text>
-                </Pressable>
+                <View style={styles.popupFooterBtns}>
+                  {popupMoments.length > 1 ? (
+                    <View style={styles.pagerRow}>
+                      <Pressable
+                        onPress={() =>
+                          setPopupIndex(
+                            (i) => (i - 1 + popupMoments.length) % popupMoments.length
+                          )
+                        }
+                        style={styles.pagerBtn}
+                        accessibilityLabel="Momento anterior">
+                        <ChevronLeft size={15} color={COLORS.primary} />
+                      </Pressable>
+                      <Pressable
+                        onPress={() =>
+                          setPopupIndex((i) => (i + 1) % popupMoments.length)
+                        }
+                        style={styles.pagerBtn}
+                        accessibilityLabel="Momento seguinte">
+                        <ChevronRight size={15} color={COLORS.primary} />
+                      </Pressable>
+                    </View>
+                  ) : null}
+                  <Pressable
+                    onPress={() => {
+                      const target = popupMoment;
+                      setPopupMoments([]);
+                      setDetailMoment(target);
+                    }}
+                    style={styles.popupViewBtn}>
+                    <Text style={styles.popupViewText}>Ver momento</Text>
+                  </Pressable>
+                </View>
               </View>
             </View>
           </View>
@@ -511,6 +557,18 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   popupAuthor: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textMuted, flex: 1 },
+  popupFooterBtns: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  pagerRow: { flexDirection: 'row', gap: 4 },
+  pagerBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.tintSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   popupViewBtn: {
     borderWidth: 1,
     borderColor: COLORS.border,

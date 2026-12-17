@@ -22,12 +22,79 @@ export function buildLeafletHtml(): string {
       background: #0D5931 !important;
       box-shadow: 0 0 0 8px rgba(13, 89, 49, 0.25), 0 4px 10px rgba(0,0,0,0.3);
     }
-    .moment-pin {
-      width: 34px; height: 34px; border-radius: 10px;
-      background: #0D5931; border: 2px solid #FFFFFF;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-      display: flex; align-items: center; justify-content: center;
-      color: #FFFFFF; font-size: 15px;
+    .moment-cluster {
+      position: relative;
+      width: 56px;
+      height: 60px;
+      cursor: pointer;
+    }
+    .moment-back-card {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      background: #FFFFFF;
+      border: 2px solid #0D5931;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+      overflow: hidden;
+    }
+    .moment-back-left { transform: rotate(-9deg) translate(-4px, -2px); z-index: 1; }
+    .moment-back-right { transform: rotate(8deg) translate(4px, -1px); z-index: 2; }
+    .moment-front-card {
+      position: relative;
+      margin: 6px auto 0;
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      border: 2.5px solid #0D5931;
+      background: #E6F0E2;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.32);
+      overflow: hidden;
+      z-index: 3;
+    }
+    .moment-front-card img, .moment-back-card img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .moment-fallback {
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(135deg, #89B85A, #0D5931);
+    }
+    .moment-pointer {
+      width: 0;
+      height: 0;
+      margin: -1px auto 0;
+      border-left: 6px solid transparent;
+      border-right: 6px solid transparent;
+      border-top: 7px solid #0D5931;
+      position: relative;
+      z-index: 3;
+    }
+    .moment-count-badge {
+      position: absolute;
+      top: 0;
+      right: 0;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 5px;
+      border-radius: 9999px;
+      background: #0D5931;
+      border: 2px solid #FFFFFF;
+      color: #FFFFFF;
+      font-family: sans-serif;
+      font-size: 11px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.28);
+      z-index: 5;
+      box-sizing: border-box;
     }
     .user-puck {
       width: 18px; height: 18px; border-radius: 9999px;
@@ -48,6 +115,14 @@ export function buildLeafletHtml(): string {
     (function () {
       var POI_COLORS = ${JSON.stringify(POI_COLORS)};
       var POI_ICONS = { 'Património': 'P', 'Miradouro': 'V', 'Natureza': 'N', 'Apoio': 'A' };
+
+      function escAttr(s) {
+        return String(s || '')
+          .replace(/&/g, '&amp;')
+          .replace(/"/g, '&quot;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+      }
 
       function post(type, payload) {
         var msg = JSON.stringify({ type: type, payload: payload });
@@ -106,6 +181,35 @@ export function buildLeafletHtml(): string {
         } else {
           map.fitBounds(L.latLngBounds(latlngs), { padding: [36, 36], maxZoom: 15, animate: true });
         }
+      }
+
+      function buildClusterHtml(cluster) {
+        var count = cluster.count || 1;
+        var primary = cluster.primaryImageUrl
+          ? '<img src="' + escAttr(cluster.primaryImageUrl) + '" onerror="this.style.display=\\'none\\'" />'
+          : '<div class="moment-fallback"></div>';
+        var secondary = cluster.secondaryImageUrl
+          ? '<img src="' + escAttr(cluster.secondaryImageUrl) + '" onerror="this.style.display=\\'none\\'" />'
+          : '<div class="moment-fallback"></div>';
+
+        var backCards = '';
+        if (count > 1) {
+          backCards += '<div class="moment-back-card moment-back-left">' + secondary + '</div>';
+        }
+        if (count > 2) {
+          backCards += '<div class="moment-back-card moment-back-right"></div>';
+        }
+
+        var badge = count > 1 ? '<div class="moment-count-badge">' + count + '</div>' : '';
+
+        return (
+          '<div class="moment-cluster">' +
+            backCards +
+            '<div class="moment-front-card">' + primary + '</div>' +
+            badge +
+            '<div class="moment-pointer"></div>' +
+          '</div>'
+        );
       }
 
       window.__momentsMap = {
@@ -193,18 +297,19 @@ export function buildLeafletHtml(): string {
             });
           }
 
-          if (state.moments) {
-            state.moments.forEach(function (m) {
+          if (state.momentClusters) {
+            state.momentClusters.forEach(function (cluster) {
               var icon = L.divIcon({
                 className: '',
-                html: '<div class="moment-pin">📷</div>',
-                iconSize: [34, 34],
-                iconAnchor: [17, 17],
+                html: buildClusterHtml(cluster),
+                iconSize: [56, 60],
+                iconAnchor: [28, 56],
               });
-              var marker = L.marker([m.coord.latitude, m.coord.longitude], { icon: icon });
+              var marker = L.marker([cluster.coord.latitude, cluster.coord.longitude], { icon: icon });
               marker.on('click', function (ev) {
                 L.DomEvent.stopPropagation(ev);
-                post('selectMoment', { id: m.id });
+                var ids = (cluster.moments || []).map(function (m) { return m.id; });
+                post('selectMomentCluster', { ids: ids });
               });
               marker.addTo(momentsGroup);
             });

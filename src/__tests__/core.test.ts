@@ -14,6 +14,8 @@ extensions['.png'] = (m) => {
   m.exports = 1;
 };
 
+const { clusterMapMoments } = nodeRequire('../components/map/momentClustering') as typeof import('../components/map/momentClustering');
+const { appendMediaItems, removeMediaItem, setPrimaryMediaItem } = nodeRequire('../utils/momentMedia') as typeof import('../utils/momentMedia');
 const { MOCK_MOMENTS, MOCK_POIS, MOCK_ROUTES } = nodeRequire('../mocks/data') as typeof import('../mocks/data');
 const { NetworkError } = nodeRequire('../services/apiClient') as typeof import('../services/apiClient');
 const { momentsService } = nodeRequire('../services/momentsService') as typeof import('../services/momentsService');
@@ -33,7 +35,7 @@ test('GeoJSON helpers convert coordinates accurately', () => {
   assert.ok(dist > 2 && dist < 4, `Unexpected distance: ${dist}`);
 });
 
-test('Expanded Aveiro dataset has 7 routes, 15 POIs across 4 categories, and 12 moments', () => {
+test('Expanded Aveiro dataset has 7 routes, 15 POIs across 4 categories, and 14 moments', () => {
   assert.equal(MOCK_ROUTES.length, 7);
   for (const route of MOCK_ROUTES) {
     const coords = lineToLatLngs(route.geometry);
@@ -44,7 +46,7 @@ test('Expanded Aveiro dataset has 7 routes, 15 POIs across 4 categories, and 12 
   const categories = new Set(MOCK_POIS.map((p) => p.category));
   assert.deepEqual(categories, new Set(['Património', 'Miradouro', 'Natureza', 'Apoio']));
 
-  assert.equal(MOCK_MOMENTS.length, 12);
+  assert.equal(MOCK_MOMENTS.length, 14);
   const routeIds = new Set(MOCK_ROUTES.map((r) => r.id));
   for (const m of MOCK_MOMENTS) {
     assert.ok(m.routeId && routeIds.has(m.routeId), `Invalid routeId on ${m.id}`);
@@ -130,8 +132,14 @@ test('publishDraft preserves form state on NetworkError and supports video + pri
   useAppStore.getState().resetDemo();
 
   useAppStore.getState().setPublishDraft({
-    imageUri: MOCK_MOMENTS[0].imageUri,
-    mediaType: 'video',
+    media: [
+      {
+        id: 'm-vid-1',
+        uri: MOCK_MOMENTS[0].imageUri,
+        type: 'video',
+        source: 'camera',
+      },
+    ],
     saveToGallery: true,
     title: 'Vídeo nos passadiços',
     description: 'Teste com falha de rede',
@@ -154,8 +162,9 @@ test('publishDraft preserves form state on NetworkError and supports video + pri
         {
           title: draft.title,
           description: draft.description,
-          imageUri: draft.imageUri,
-          mediaType: draft.mediaType,
+          imageUri: draft.media[0].uri,
+          mediaType: 'video',
+          media: draft.media,
           authorId: 'user-joao',
           authorName: 'João Martins',
           authorHandle: '@joaomartins',
@@ -177,8 +186,9 @@ test('publishDraft preserves form state on NetworkError and supports video + pri
     {
       title: draft.title,
       description: draft.description,
-      imageUri: draft.imageUri,
-      mediaType: draft.mediaType,
+      imageUri: draft.media[0].uri,
+      mediaType: 'video',
+      media: draft.media,
       authorId: 'user-joao',
       authorName: 'João Martins',
       authorHandle: '@joaomartins',
@@ -211,4 +221,51 @@ test('publishDraft preserves form state on NetworkError and supports video + pri
   assert.equal(savedWalk.distanceKm, 3.6);
 
   useAppStore.getState().resetDemo();
+});
+
+test('momentMedia enforces max 10 photos and 1 video without replacing existing items', () => {
+  const initial = [
+    { id: 'p1', uri: 1, type: 'photo' as const, source: 'camera' as const },
+  ];
+  const incoming11Photos = Array.from({ length: 11 }, (_, i) => ({
+    id: `g-${i}`,
+    uri: 2,
+    type: 'photo' as const,
+    source: 'gallery' as const,
+  }));
+
+  const res = appendMediaItems(initial, incoming11Photos);
+  assert.equal(res.addedCount, 9);
+  assert.equal(res.next.length, 10);
+  assert.equal(res.next[0].id, 'p1');
+  assert.ok(res.skippedReason);
+
+  const withVid = appendMediaItems(res.next, [
+    { id: 'v1', uri: 3, type: 'video', source: 'camera' },
+    { id: 'v2', uri: 4, type: 'video', source: 'camera' },
+  ]);
+  assert.equal(withVid.addedCount, 1);
+  assert.equal(withVid.next.length, 11);
+  assert.ok(withVid.skippedReason);
+
+  const reordered = setPrimaryMediaItem(withVid.next, 'g-2');
+  assert.equal(reordered[0].id, 'g-2');
+
+  const removed = removeMediaItem(reordered, 'p1');
+  assert.equal(removed.length, 10);
+  assert.ok(!removed.some((m) => m.id === 'p1'));
+});
+
+test('clusterMapMoments stacks nearby moments at Cais do Senhorio into a single cluster of 3', () => {
+  const passadicosMoments = MOCK_MOMENTS.filter((m) => m.routeId === 'route-passadicos-ria').map((m) => ({
+    id: m.id,
+    title: m.title,
+    coord: toLatLng(m.geometry),
+    imageUrl: 'https://example.com/mock.jpg',
+  }));
+  const clusters = clusterMapMoments(passadicosMoments);
+  assert.equal(clusters.length, 2);
+  const caisCluster = clusters.find((c) => c.count === 3);
+  assert.ok(caisCluster, 'Expected a 3-moment stacked cluster at Cais do Senhorio');
+  assert.equal(clusters.filter((c) => c.count === 1).length, 1);
 });

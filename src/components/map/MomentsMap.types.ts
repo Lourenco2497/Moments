@@ -18,6 +18,7 @@ export interface MapMomentPin {
   id: string;
   title: string;
   coord: LatLng;
+  imageUrl?: string;
 }
 
 export interface MomentsMapProps {
@@ -38,6 +39,7 @@ export interface MomentsMapProps {
   onSelectRoute?: (routeId: string) => void;
   onSelectPoi?: (poiId: string) => void;
   onSelectMoment?: (momentId: string) => void;
+  onSelectMomentCluster?: (momentIds: string[]) => void;
   onPickCoord?: (coord: LatLng) => void;
   onMapTap?: () => void;
 }
