@@ -58,8 +58,7 @@ export default function RootLayout() {
           <Stack.Screen name="profile/moments" />
           <Stack.Screen name="profile/achievements" />
           <Stack.Screen name="profile/edit" />
-          <Stack.Screen name="settings/index" />
-          <Stack.Screen name="settings/about" />
+          <Stack.Screen name="settings" />
           <Stack.Screen name="community/group/[id]" />
           <Stack.Screen name="community/event/[id]" />
           <Stack.Screen name="community/challenge/[id]" />
