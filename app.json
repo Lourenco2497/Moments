@@ -2,6 +2,7 @@
   "expo": {
     "name": "Moments",
     "slug": "Moments",
+    "owner": "lourenzo2005s-team",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/moments-icon.png",
