@@ -1,6 +1,7 @@
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { ArrowLeft, Bell, Search, User } from 'lucide-react-native';
+import { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAppStore } from '@/store/useAppStore';
 import { BRAND_ASSETS } from '@/theme/assets';
@@ -11,6 +12,7 @@ interface AppHeaderProps {
   title?: string;
   hideSearch?: boolean;
   hideProfile?: boolean;
+  rightSlot?: ReactNode;
 }
 
 export function AppHeader({
@@ -18,6 +20,7 @@ export function AppHeader({
   title,
   hideSearch = false,
   hideProfile = false,
+  rightSlot,
 }: AppHeaderProps) {
   const router = useRouter();
   const unreadCount = useAppStore((s) => s.notifications.filter((n) => !n.read).length);
@@ -85,6 +88,7 @@ export function AppHeader({
             <User size={18} color={COLORS.surface} />
           </Pressable>
         ) : null}
+        {rightSlot}
       </View>
     </View>
   );

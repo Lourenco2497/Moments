@@ -69,7 +69,9 @@ export interface AppState {
 
   loginDemo: (user?: User) => void;
   logout: () => void;
-  updateProfile: (patch: Pick<User, 'name' | 'handle'>) => void;
+  updateProfile: (
+    patch: Partial<Pick<User, 'name' | 'handle' | 'location' | 'bio' | 'interests'>>
+  ) => void;
   setNotificationsEnabled: (enabled: boolean) => void;
   markAllNotificationsRead: () => void;
 
@@ -132,6 +134,7 @@ export const useAppStore = create<AppState>()(
       updateProfile: (patch) =>
         set((state) => ({
           currentUser: state.currentUser ? { ...state.currentUser, ...patch } : null,
+          toastMessage: 'Perfil atualizado',
         })),
 
       setNotificationsEnabled: (enabled) => set({ notificationsEnabled: enabled }),

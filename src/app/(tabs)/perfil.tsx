@@ -1,47 +1,215 @@
-import { RotateCcw } from 'lucide-react-native';
+import { useRouter } from 'expo-router';
+import {
+  Award,
+  Bookmark,
+  Camera,
+  ChevronRight,
+  Footprints,
+  Settings,
+  UserCheck,
+} from 'lucide-react-native';
+import { useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppHeader } from '@/components/ui/AppHeader';
+import { Button } from '@/components/ui/Button';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { useAppStore } from '@/store/useAppStore';
 import { COLORS, FONTS, RADIUS, SPACING } from '@/theme/tokens';
+import { computeAchievements } from '@/utils/achievements';
 
 export default function PerfilScreen() {
+  const router = useRouter();
   const user = useAppStore((s) => s.currentUser);
+  const moments = useAppStore((s) => s.moments);
   const savedRouteIds = useAppStore((s) => s.savedRouteIds);
-  const resetDemo = useAppStore((s) => s.resetDemo);
+  const savedPlaceIds = useAppStore((s) => s.savedPlaceIds);
+  const completedWalks = useAppStore((s) => s.completedWalks);
+  const joinedGroupIds = useAppStore((s) => s.joinedGroupIds);
+  const joinedChallengeIds = useAppStore((s) => s.joinedChallengeIds);
 
-  if (!user) return null;
+  const myMomentsCount = useMemo(
+    () => (user ? moments.filter((m) => m.authorId === user.id).length : 0),
+    [moments, user]
+  );
+
+  const unlockedCount = useMemo(() => {
+    if (!user) return 0;
+    return computeAchievements({
+      routesCompleted: user.stats.routesCompleted,
+      userMomentsCount: myMomentsCount,
+      savedRoutesCount: savedRouteIds.length,
+      joinedGroupsCount: joinedGroupIds.length,
+      joinedChallengesCount: joinedChallengeIds.length,
+      sessionWalksCount: completedWalks.length,
+    }).filter((a) => a.unlocked).length;
+  }, [
+    user,
+    myMomentsCount,
+    savedRouteIds.length,
+    joinedGroupIds.length,
+    joinedChallengeIds.length,
+    completedWalks.length,
+  ]);
+
+  if (!user) {
+    return (
+      <View style={styles.screen}>
+        <AppHeader variant="brand" title="Perfil" hideProfile />
+        <View style={styles.signedOutWrap}>
+          <EmptyState
+            icon={<UserCheck size={28} color={COLORS.primary} />}
+            title="Sessão terminada"
+            subtitle="Inicia sessão ou cria uma conta para aceder ao teu perfil, passeios e momentos."
+          />
+          <Button
+            label="Iniciar sessão ou criar conta"
+            size="lg"
+            onPress={() => router.replace('/(auth)/welcome')}
+          />
+        </View>
+      </View>
+    );
+  }
+
+  const initials = user.name
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase();
+
+  const savedTotal = savedRouteIds.length + savedPlaceIds.length;
+
+  const menuItems = [
+    {
+      title: 'Os teus passeios',
+      subtitle:
+        completedWalks.length > 0
+          ? `${completedWalks.length} ${completedWalks.length === 1 ? 'passeio guardado' : 'passeios guardados'} nesta sessão`
+          : 'Consulta os resumos dos teus passeios',
+      icon: <Footprints size={19} color={COLORS.primary} />,
+      onPress: () => router.push('/profile/walks'),
+    },
+    {
+      title: 'Favoritos',
+      subtitle: `${savedRouteIds.length} percursos · ${savedPlaceIds.length} locais`,
+      icon: <Bookmark size={19} color={COLORS.primary} />,
+      onPress: () => router.push('/profile/saved'),
+    },
+    {
+      title: 'Os teus momentos',
+      subtitle: `${myMomentsCount} ${myMomentsCount === 1 ? 'momento publicado' : 'momentos publicados'} (inclui privados)`,
+      icon: <Camera size={19} color={COLORS.primary} />,
+      onPress: () => router.push('/profile/moments'),
+    },
+    {
+      title: 'As tuas conquistas',
+      subtitle: `${unlockedCount}/6 conquistas desbloqueadas`,
+      icon: <Award size={19} color={COLORS.primary} />,
+      onPress: () => router.push('/profile/achievements'),
+    },
+    {
+      title: 'Definições e demonstração',
+      subtitle: 'Notificações, flags QA e conta',
+      icon: <Settings size={19} color={COLORS.primary} />,
+      onPress: () => router.push('/settings'),
+    },
+  ];
 
   return (
     <View style={styles.screen}>
-      <AppHeader variant="brand" title="Perfil" />
-      <ScrollView contentContainerStyle={styles.content}>
+      <AppHeader
+        variant="brand"
+        title="Perfil"
+        hideProfile
+        rightSlot={
+          <Pressable
+            onPress={() => router.push('/settings')}
+            style={styles.gearBtn}
+            accessibilityLabel="Definições">
+            <Settings size={20} color={COLORS.primary} />
+          </Pressable>
+        }
+      />
+
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.profileCard}>
-          <Text style={styles.name}>{user.name}</Text>
-          <Text style={styles.handle}>
-            {user.handle} · {user.location}
-          </Text>
-          <Text style={styles.bio}>{user.bio}</Text>
+          <View style={styles.heroTop}>
+            <View style={styles.avatarCircle}>
+              <Text style={styles.avatarText}>{initials || 'M'}</Text>
+            </View>
+            <View style={styles.identityCol}>
+              <Text style={styles.name}>{user.name}</Text>
+              <Text style={styles.handle}>
+                {user.handle} · {user.location}
+              </Text>
+              <Text style={styles.memberSince}>Membro desde {user.memberSince}</Text>
+            </View>
+          </View>
+
+          {user.bio ? <Text style={styles.bio}>{user.bio}</Text> : null}
+
+          {user.interests.length > 0 ? (
+            <View style={styles.interestsWrap}>
+              {user.interests.map((tag) => (
+                <View key={tag} style={styles.interestPill}>
+                  <Text style={styles.interestText}>{tag}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          <Button
+            label="Editar perfil"
+            variant="outline"
+            size="sm"
+            onPress={() => router.push('/profile/edit')}
+            style={styles.editBtn}
+          />
 
           <View style={styles.statsRow}>
-            <View style={styles.statBox}>
+            <Pressable
+              onPress={() => router.push('/profile/walks')}
+              style={styles.statBox}
+              accessibilityLabel="Ver os teus passeios">
               <Text style={styles.statValue}>{user.stats.routesCompleted}</Text>
               <Text style={styles.statLabel}>Percursos</Text>
-            </View>
-            <View style={styles.statBox}>
-              <Text style={styles.statValue}>{user.stats.momentsCount}</Text>
-              <Text style={styles.statLabel}>Moments</Text>
-            </View>
-            <View style={styles.statBox}>
-              <Text style={styles.statValue}>{savedRouteIds.length}</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => router.push('/profile/moments')}
+              style={styles.statBox}
+              accessibilityLabel="Ver os teus momentos">
+              <Text style={styles.statValue}>{myMomentsCount}</Text>
+              <Text style={styles.statLabel}>Momentos</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => router.push('/profile/saved')}
+              style={styles.statBox}
+              accessibilityLabel="Ver favoritos">
+              <Text style={styles.statValue}>{savedTotal}</Text>
               <Text style={styles.statLabel}>Guardados</Text>
-            </View>
+            </Pressable>
           </View>
         </View>
 
-        <Pressable onPress={resetDemo} style={styles.resetBtn}>
-          <RotateCcw size={16} color={COLORS.primary} />
-          <Text style={styles.resetBtnText}>Repor dados de demonstração</Text>
-        </Pressable>
+        <View style={styles.menuCard}>
+          {menuItems.map((item, idx) => (
+            <Pressable
+              key={item.title}
+              onPress={item.onPress}
+              style={[styles.menuRow, idx > 0 && styles.menuRowBorder]}>
+              <View style={styles.menuIcon}>{item.icon}</View>
+              <View style={styles.menuTexts}>
+                <Text style={styles.menuTitle}>{item.title}</Text>
+                <Text style={styles.menuSub} numberOfLines={1}>
+                  {item.subtitle}
+                </Text>
+              </View>
+              <ChevronRight size={18} color={COLORS.textMuted} />
+            </Pressable>
+          ))}
+        </View>
       </ScrollView>
     </View>
   );
@@ -49,39 +217,94 @@ export default function PerfilScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: COLORS.background },
-  content: { padding: SPACING.md },
+  signedOutWrap: {
+    flex: 1,
+    padding: SPACING.md,
+    justifyContent: 'center',
+    gap: SPACING.md,
+  },
+  gearBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.tintSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  content: { padding: SPACING.md, paddingBottom: SPACING.xl, gap: SPACING.md },
   profileCard: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.lg,
+    borderCurve: 'continuous',
     borderWidth: 1,
     borderColor: COLORS.border,
     padding: SPACING.md,
+    gap: 12,
   },
-  name: { fontFamily: FONTS.heading, fontSize: 22, color: COLORS.text },
-  handle: { fontFamily: FONTS.body, fontSize: 13, color: COLORS.textMuted, marginTop: 2 },
-  bio: { fontFamily: FONTS.regular, fontSize: 14, color: COLORS.text, marginTop: SPACING.sm, lineHeight: 20 },
+  heroTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatarCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { fontFamily: FONTS.heading, fontSize: 20, color: COLORS.surface },
+  identityCol: { flex: 1, gap: 2 },
+  name: { fontFamily: FONTS.heading, fontSize: 20, color: COLORS.primary },
+  handle: { fontFamily: FONTS.subheading, fontSize: 13, color: COLORS.textMuted },
+  memberSince: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textMuted },
+  bio: { fontFamily: FONTS.regular, fontSize: 14, color: COLORS.text, lineHeight: 20 },
+  interestsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  interestPill: {
+    backgroundColor: COLORS.tintSoft,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  interestText: { fontFamily: FONTS.subheading, fontSize: 12, color: COLORS.primary },
+  editBtn: { alignSelf: 'flex-start' },
   statsRow: {
     flexDirection: 'row',
     justifyContent: 'space-around',
-    marginTop: SPACING.md,
     paddingTop: SPACING.md,
     borderTopWidth: 1,
-    borderTopColor: COLORS.border,
+    borderTopColor: COLORS.borderSubtle,
   },
-  statBox: { alignItems: 'center' },
+  statBox: { alignItems: 'center', flex: 1, paddingVertical: 4 },
   statValue: { fontFamily: FONTS.heading, fontSize: 20, color: COLORS.primary },
   statLabel: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textMuted },
-  resetBtn: {
-    marginTop: SPACING.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: COLORS.tintSoft,
-    paddingVertical: 12,
-    borderRadius: RADIUS.md,
+  menuCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderCurve: 'continuous',
     borderWidth: 1,
     borderColor: COLORS.border,
+    overflow: 'hidden',
   },
-  resetBtnText: { fontFamily: FONTS.subheading, fontSize: 14, color: COLORS.primary },
+  menuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 14,
+  },
+  menuRowBorder: {
+    borderTopWidth: 1,
+    borderTopColor: COLORS.borderSubtle,
+  },
+  menuIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.tintSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  menuTexts: { flex: 1, gap: 2 },
+  menuTitle: { fontFamily: FONTS.heading, fontSize: 15, color: COLORS.text },
+  menuSub: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textMuted },
 });
