@@ -2,7 +2,7 @@ import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
-import { Eye, EyeOff, Image as ImageIcon, MapPin, Video } from 'lucide-react-native';
+import { Camera, Eye, EyeOff, Image as ImageIcon, MapPin, Video, X } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -21,6 +21,8 @@ import { momentsService } from '@/services/momentsService';
 import { useAppStore } from '@/store/useAppStore';
 import { COLORS, FONTS, RADIUS, SPACING } from '@/theme/tokens';
 import { fromLatLng, lineToLatLngs } from '@/types/geo';
+import { MAX_MOMENT_PHOTOS, MAX_MOMENT_VIDEOS, MomentMediaItem } from '@/types/models';
+import { countMedia, createMediaId } from '@/utils/momentMedia';
 
 const DEFAULT_CATEGORIES = ['Natureza', 'Paisagem', 'Observação de fauna', 'Pôr do sol', 'Nenhuma'];
 
@@ -29,6 +31,8 @@ const GALLERY_SAMPLES = [
   { label: 'Flamingos', img: MOCK_IMAGES.flamingos },
   { label: 'Costa Nova', img: MOCK_IMAGES.costaNova },
   { label: 'Salinas', img: MOCK_IMAGES.salinas },
+  { label: 'Farol da Barra', img: MOCK_IMAGES.farol },
+  { label: 'Dunas', img: MOCK_IMAGES.dunas },
 ];
 
 export default function CaptureDetailsScreen() {
@@ -38,6 +42,9 @@ export default function CaptureDetailsScreen() {
   const demoFlags = useAppStore((s) => s.demoFlags);
   const publishDraft = useAppStore((s) => s.publishDraft);
   const updatePublishDraft = useAppStore((s) => s.updatePublishDraft);
+  const addDraftMedia = useAppStore((s) => s.addDraftMedia);
+  const removeDraftMedia = useAppStore((s) => s.removeDraftMedia);
+  const setDraftPrimaryMedia = useAppStore((s) => s.setDraftPrimaryMedia);
   const clearPublishDraft = useAppStore((s) => s.clearPublishDraft);
   const addMoment = useAppStore((s) => s.addMoment);
   const showToast = useAppStore((s) => s.showToast);
@@ -49,6 +56,7 @@ export default function CaptureDetailsScreen() {
   const [locationModalVisible, setLocationModalVisible] = useState(false);
   const [networkErrorVisible, setNetworkErrorVisible] = useState(false);
   const [titleError, setTitleError] = useState('');
+  const [mediaError, setMediaError] = useState('');
   const [locationError, setLocationError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -64,7 +72,7 @@ export default function CaptureDetailsScreen() {
         <View style={styles.emptyWrap}>
           <EmptyState
             title="Sem captura selecionada"
-            subtitle="Volta ao ecrã anterior para tirar uma fotografia ou gravar um vídeo."
+            subtitle="Volta ao ecrã anterior para tirar fotografias ou escolher da galeria."
           />
           <Button label="Voltar à captura" onPress={() => router.replace('/capture')} />
         </View>
@@ -72,28 +80,62 @@ export default function CaptureDetailsScreen() {
     );
   }
 
+  const counts = countMedia(publishDraft.media);
   const categories = [...DEFAULT_CATEGORIES.slice(0, -1), ...customCategories, 'Nenhuma'];
   const isLocationUnset = publishDraft.locationName === 'Localização não definida';
   const isPublic = publishDraft.visibility === 'public';
 
   const handleDeviceGallery = async () => {
+    if (counts.remainingPhotos <= 0) {
+      showToast(`Limite máximo de ${MAX_MOMENT_PHOTOS} fotografias atingido.`);
+      return;
+    }
     try {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (perm.granted) {
         const res = await ImagePicker.launchImageLibraryAsync({
           mediaTypes: ['images'],
-          quality: 0.8,
+          allowsMultipleSelection: true,
+          selectionLimit: counts.remainingPhotos,
+          quality: 0.65,
+          base64: true,
         });
-        if (!res.canceled && res.assets[0]?.uri) {
-          updatePublishDraft({ imageUri: res.assets[0].uri, mediaType: 'photo' });
+        if (!res.canceled && res.assets.length > 0) {
+          const picked: MomentMediaItem[] = res.assets.map((asset, idx) => ({
+            id: `media-gal-${Date.now()}-${idx}`,
+            uri: asset.uri,
+            thumbnailUri: asset.base64
+              ? `data:image/jpeg;base64,${asset.base64}`
+              : undefined,
+            type: 'photo',
+            source: 'gallery',
+          }));
+          setMediaError('');
+          addDraftMedia(picked);
           setGalleryModalVisible(false);
           return;
         }
+        if (res.canceled) return;
       }
     } catch {
       // ignore on simulator
     }
-    showToast('Usa uma das fotografias de demonstração abaixo');
+    showToast('Seleciona uma ou mais fotografias de demonstração abaixo');
+  };
+
+  const handleAddSamplePhoto = (img: number, label: string) => {
+    setMediaError('');
+    const res = addDraftMedia([
+      {
+        id: createMediaId('media-sample'),
+        uri: img,
+        type: 'photo',
+        source: 'gallery',
+      },
+    ]);
+    if (res.addedCount > 0) {
+      showToast(`«${label}» adicionada ao momento`);
+    }
   };
 
   const handleCreateCategory = () => {
@@ -108,6 +150,10 @@ export default function CaptureDetailsScreen() {
   };
 
   const handlePublish = async () => {
+    if (publishDraft.media.length === 0) {
+      setMediaError('Adiciona pelo menos 1 fotografia ou vídeo antes de publicar.');
+      return;
+    }
     if (!publishDraft.title.trim()) {
       setTitleError('Dá um título curto ao teu momento.');
       return;
@@ -117,9 +163,14 @@ export default function CaptureDetailsScreen() {
       return;
     }
 
+    setMediaError('');
     setTitleError('');
     setLocationError('');
     setSubmitting(true);
+
+    const coverItem =
+      publishDraft.media.find((m) => m.type === 'photo') ?? publishDraft.media[0];
+    const hasOnlyVideo = publishDraft.media.every((m) => m.type === 'video');
 
     try {
       const created = await momentsService.createMoment(
@@ -128,8 +179,10 @@ export default function CaptureDetailsScreen() {
           description:
             publishDraft.description.trim() ||
             'Partilhado durante um passeio pela região de Aveiro.',
-          imageUri: publishDraft.imageUri,
-          mediaType: publishDraft.mediaType,
+          imageUri: coverItem.uri,
+          thumbnailUri: coverItem.thumbnailUri,
+          mediaType: hasOnlyVideo ? 'video' : 'photo',
+          media: publishDraft.media,
           authorId: currentUser?.id ?? 'user-joao',
           authorName: currentUser?.name ?? 'João Martins',
           authorHandle: currentUser?.handle ?? '@joaomartins',
@@ -168,41 +221,76 @@ export default function CaptureDetailsScreen() {
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
-        {/* Media Row (Figma 332:484) */}
+        {/* Multi-Media Strip (Max 10 photos + 1 video, never replace) */}
         <View style={styles.sectionHeaderRow}>
           <Text style={styles.sectionTitle}>Fotografias e vídeo</Text>
-          <Text style={styles.sectionMeta}>1 selecionada</Text>
+          <Text style={styles.sectionMeta}>
+            {counts.photos}/{MAX_MOMENT_PHOTOS} fotos · {counts.videos}/{MAX_MOMENT_VIDEOS} vídeo
+          </Text>
         </View>
 
-        <View style={styles.mediaRow}>
-          <View style={styles.mediaTile}>
-            <Image
-              source={
-                typeof publishDraft.imageUri === 'number'
-                  ? publishDraft.imageUri
-                  : { uri: publishDraft.imageUri }
-              }
-              style={styles.mediaThumb}
-              contentFit="cover"
-            />
-            <View style={styles.mediaLabelRow}>
-              {publishDraft.mediaType === 'video' ? (
-                <Video size={13} color={COLORS.primary} />
-              ) : null}
-              <Text style={styles.mediaLabel} numberOfLines={1}>
-                {publishDraft.mediaType === 'video'
-                  ? 'Vídeo simulado'
-                  : 'Fotografia da captura'}
-              </Text>
-            </View>
+        {publishDraft.media.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.mediaStrip}>
+            {publishDraft.media.map((item, idx) => (
+              <Pressable
+                key={item.id}
+                onPress={() => setDraftPrimaryMedia(item.id)}
+                style={styles.mediaCard}>
+                <Image
+                  source={typeof item.uri === 'number' ? item.uri : { uri: item.uri }}
+                  style={styles.mediaThumb}
+                  contentFit="cover"
+                />
+                {idx === 0 ? (
+                  <View style={styles.coverBadge}>
+                    <Text style={styles.coverBadgeText}>Capa</Text>
+                  </View>
+                ) : null}
+                {item.type === 'video' ? (
+                  <View style={styles.videoBadge}>
+                    <Video size={11} color={COLORS.surface} />
+                    <Text style={styles.videoBadgeText}>Vídeo</Text>
+                  </View>
+                ) : null}
+                <Pressable
+                  onPress={() => removeDraftMedia(item.id)}
+                  style={styles.removeBtn}
+                  accessibilityLabel="Remover media">
+                  <X size={13} color={COLORS.surface} />
+                </Pressable>
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : (
+          <View style={styles.emptyMediaBox}>
+            <Text style={styles.emptyMediaText}>
+              Nenhuma fotografia ou vídeo selecionado. Usa Câmara ou Galeria abaixo.
+            </Text>
           </View>
+        )}
+        {mediaError ? <Text style={styles.errorText}>{mediaError}</Text> : null}
 
-          <Pressable
+        <View style={styles.addMediaRow}>
+          <Button
+            label="+ Câmara"
+            variant="outline"
+            size="sm"
+            icon={<Camera size={15} color={COLORS.primary} />}
+            onPress={() => router.push('/capture')}
+            style={{ flex: 1 }}
+          />
+          <Button
+            label="+ Galeria"
+            variant="subtle"
+            size="sm"
+            disabled={counts.remainingPhotos === 0}
+            icon={<ImageIcon size={15} color={COLORS.primary} />}
             onPress={() => setGalleryModalVisible(true)}
-            style={styles.galleryTile}>
-            <ImageIcon size={22} color={COLORS.primary} />
-            <Text style={styles.galleryTileText}>Adicionar da galeria</Text>
-          </Pressable>
+            style={{ flex: 1 }}
+          />
         </View>
 
         <TextInputField
@@ -322,36 +410,39 @@ export default function CaptureDetailsScreen() {
         />
       </ScrollView>
 
-      {/* Gallery Modal (Figma 341:31) */}
+      {/* Gallery Modal (adds without replacing, live count) */}
       <ModalDialog
         visible={galleryModalVisible}
-        title="Adicionar da galeria"
+        title={`Adicionar da galeria (${counts.photos}/${MAX_MOMENT_PHOTOS})`}
         onClose={() => setGalleryModalVisible(false)}>
         <Text style={styles.modalHint}>
-          Escolhe uma fotografia do dispositivo ou uma imagem de exemplo da Ria de Aveiro:
+          Toca numa ou mais fotografias para adicionar ao momento sem substituir as anteriores:
         </Text>
         <View style={styles.samplesGrid}>
           {GALLERY_SAMPLES.map((sample) => (
             <Pressable
               key={sample.label}
-              onPress={() => {
-                updatePublishDraft({ imageUri: sample.img, mediaType: 'photo' });
-                setGalleryModalVisible(false);
-              }}
-              style={styles.sampleCard}>
+              disabled={counts.remainingPhotos === 0}
+              onPress={() => handleAddSamplePhoto(sample.img, sample.label)}
+              style={[
+                styles.sampleCard,
+                counts.remainingPhotos === 0 && styles.sampleDisabled,
+              ]}>
               <Image source={sample.img} style={styles.sampleImg} contentFit="cover" />
-              <Text style={styles.sampleLabel}>{sample.label}</Text>
+              <Text style={styles.sampleLabel}>+ {sample.label}</Text>
             </Pressable>
           ))}
         </View>
         <Button
           label="Abrir galeria do telemóvel"
           variant="outline"
+          disabled={counts.remainingPhotos === 0}
           onPress={handleDeviceGallery}
         />
+        <Button label="Concluir" onPress={() => setGalleryModalVisible(false)} />
       </ModalDialog>
 
-      {/* Create Category Modal (Figma 341:43) */}
+      {/* Create Category Modal */}
       <ModalDialog
         visible={categoryModalVisible}
         title="Criar categoria"
@@ -377,7 +468,7 @@ export default function CaptureDetailsScreen() {
         />
       </ModalDialog>
 
-      {/* Alterar Localização Modal (Figma 341:55) */}
+      {/* Alterar Localização Modal */}
       <ModalDialog
         visible={locationModalVisible}
         title="Alterar localização"
@@ -452,7 +543,7 @@ export default function CaptureDetailsScreen() {
         ) : null}
       </ModalDialog>
 
-      {/* Network Failure Recovery Modal (Figma 695:126) */}
+      {/* Network Failure Recovery Modal */}
       <ModalDialog
         visible={networkErrorVisible}
         title="Não foi possível publicar"
@@ -488,42 +579,62 @@ const styles = StyleSheet.create({
   },
   sectionTitle: { fontFamily: FONTS.heading, fontSize: 15, color: COLORS.primary },
   optionalTag: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textMuted },
-  sectionMeta: { fontFamily: FONTS.body, fontSize: 12, color: COLORS.textMuted },
-  mediaRow: { flexDirection: 'row', gap: 10 },
-  mediaTile: {
-    flex: 1,
-    backgroundColor: COLORS.surface,
+  sectionMeta: { fontFamily: FONTS.subheading, fontSize: 12, color: COLORS.textMuted },
+  mediaStrip: { gap: 10 },
+  mediaCard: {
+    width: 104,
+    height: 104,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.border,
     overflow: 'hidden',
+    position: 'relative',
+    backgroundColor: COLORS.tintGreen,
   },
-  mediaThumb: { width: '100%', height: 92, backgroundColor: COLORS.tintGreen },
-  mediaLabelRow: {
+  mediaThumb: { width: '100%', height: '100%' },
+  coverBadge: {
+    position: 'absolute',
+    left: 6,
+    bottom: 6,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: RADIUS.sm,
+  },
+  coverBadgeText: { fontFamily: FONTS.heading, fontSize: 10, color: COLORS.surface },
+  videoBadge: {
+    position: 'absolute',
+    left: 6,
+    top: 6,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    padding: 8,
+    gap: 3,
+    backgroundColor: 'rgba(13, 89, 49, 0.88)',
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: RADIUS.sm,
   },
-  mediaLabel: { fontFamily: FONTS.subheading, fontSize: 12, color: COLORS.primary },
-  galleryTile: {
-    flex: 1,
-    backgroundColor: COLORS.tintSoft,
+  videoBadgeText: { fontFamily: FONTS.heading, fontSize: 10, color: COLORS.surface },
+  removeBtn: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(45, 50, 54, 0.85)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyMediaBox: {
+    backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    padding: 12,
+    padding: 14,
   },
-  galleryTileText: {
-    fontFamily: FONTS.heading,
-    fontSize: 13,
-    color: COLORS.primary,
-    textAlign: 'center',
-  },
+  emptyMediaText: { fontFamily: FONTS.regular, fontSize: 13, color: COLORS.textMuted },
+  addMediaRow: { flexDirection: 'row', gap: 10 },
   chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   createCatRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   createCatHint: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textMuted },
@@ -558,12 +669,13 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: COLORS.background,
   },
-  sampleImg: { width: '100%', height: 74 },
+  sampleDisabled: { opacity: 0.45 },
+  sampleImg: { width: '100%', height: 68 },
   sampleLabel: {
     fontFamily: FONTS.subheading,
     fontSize: 12,
     color: COLORS.primary,
-    padding: 6,
+    padding: 5,
     textAlign: 'center',
   },
   miniMapBox: {

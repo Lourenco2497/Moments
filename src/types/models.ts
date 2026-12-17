@@ -4,6 +4,17 @@ export type Coordinate = LatLng;
 
 export type PoiCategory = 'Património' | 'Miradouro' | 'Natureza' | 'Apoio';
 
+export const MAX_MOMENT_PHOTOS = 10;
+export const MAX_MOMENT_VIDEOS = 1;
+
+export interface MomentMediaItem {
+  id: string;
+  uri: string | number;
+  thumbnailUri?: string;
+  type: 'photo' | 'video';
+  source: 'camera' | 'gallery';
+}
+
 export interface User {
   id: string;
   name: string;
@@ -50,7 +61,9 @@ export interface Moment {
   title: string;
   description: string;
   imageUri: string | number;
+  thumbnailUri?: string;
   mediaType: 'photo' | 'video';
+  media?: MomentMediaItem[];
   authorId: string;
   authorName: string;
   authorHandle: string;
@@ -138,8 +151,7 @@ export interface AppNotification {
 }
 
 export interface PublishDraft {
-  imageUri: string | number;
-  mediaType: 'photo' | 'video';
+  media: MomentMediaItem[];
   saveToGallery: boolean;
   title: string;
   description: string;

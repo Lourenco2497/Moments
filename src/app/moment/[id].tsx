@@ -117,11 +117,36 @@ export default function MomentDetailScreen() {
     <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
       <AppHeader variant="back" title="Momento da comunidade" />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Image
-          source={typeof moment.imageUri === 'number' ? moment.imageUri : { uri: moment.imageUri }}
-          style={styles.cover}
-          contentFit="cover"
-        />
+        {moment.media && moment.media.length > 1 ? (
+          <View style={styles.galleryWrap}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.galleryStrip}>
+              {moment.media.map((m, idx) => (
+                <View key={m.id} style={styles.gallerySlide}>
+                  <Image
+                    source={typeof m.uri === 'number' ? m.uri : { uri: m.uri }}
+                    style={styles.cover}
+                    contentFit="cover"
+                  />
+                  <View style={styles.slideBadge}>
+                    <Text style={styles.slideBadgeText}>
+                      {m.type === 'video' ? 'Vídeo · ' : ''}
+                      {idx + 1}/{moment.media?.length}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        ) : (
+          <Image
+            source={typeof moment.imageUri === 'number' ? moment.imageUri : { uri: moment.imageUri }}
+            style={styles.cover}
+            contentFit="cover"
+          />
+        )}
 
         <View style={styles.metaRow}>
           <Text style={styles.author}>
@@ -217,6 +242,19 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: COLORS.background },
   content: { padding: SPACING.md, gap: SPACING.md, paddingBottom: SPACING.xl },
   cover: { width: '100%', height: 260, borderRadius: RADIUS.lg, backgroundColor: COLORS.tintGreen },
+  galleryWrap: { marginHorizontal: -SPACING.md },
+  galleryStrip: { paddingHorizontal: SPACING.md, gap: 10 },
+  gallerySlide: { width: 310, position: 'relative' },
+  slideBadge: {
+    position: 'absolute',
+    right: 10,
+    bottom: 10,
+    backgroundColor: 'rgba(45, 50, 54, 0.82)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
+  },
+  slideBadgeText: { fontFamily: FONTS.heading, fontSize: 11, color: COLORS.surface },
   metaRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   author: { fontFamily: FONTS.subheading, fontSize: 13, color: COLORS.textMuted },
   catBadge: {

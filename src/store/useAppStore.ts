@@ -14,10 +14,16 @@ import {
   DemoFlags,
   Moment,
   MomentComment,
+  MomentMediaItem,
   PublishDraft,
   User,
   WalkSession,
 } from '@/types/models';
+import {
+  appendMediaItems,
+  removeMediaItem,
+  setPrimaryMediaItem,
+} from '@/utils/momentMedia';
 
 const memoryFallback = new Map<string, string>();
 const isNodeTestEnv = typeof window === 'undefined';
@@ -84,6 +90,9 @@ export interface AppState {
   setDemoFlag: <K extends keyof DemoFlags>(key: K, value: DemoFlags[K]) => void;
   setPublishDraft: (draft: PublishDraft | null) => void;
   updatePublishDraft: (patch: Partial<PublishDraft>) => void;
+  addDraftMedia: (items: MomentMediaItem[]) => { addedCount: number; skippedReason?: string };
+  removeDraftMedia: (id: string) => void;
+  setDraftPrimaryMedia: (id: string) => void;
   clearPublishDraft: () => void;
   showToast: (message: string | null) => void;
   resetDemo: () => void;
@@ -328,6 +337,42 @@ export const useAppStore = create<AppState>()(
       updatePublishDraft: (patch) =>
         set((state) => ({
           publishDraft: state.publishDraft ? { ...state.publishDraft, ...patch } : null,
+        })),
+
+      addDraftMedia: (items) => {
+        const current = get().publishDraft;
+        if (!current) {
+          return { addedCount: 0, skippedReason: 'Rascunho não inicializado.' };
+        }
+        const result = appendMediaItems(current.media, items);
+        set({
+          publishDraft: {
+            ...current,
+            media: result.next,
+          },
+          toastMessage: result.skippedReason ?? get().toastMessage,
+        });
+        return { addedCount: result.addedCount, skippedReason: result.skippedReason };
+      },
+
+      removeDraftMedia: (id) =>
+        set((state) => ({
+          publishDraft: state.publishDraft
+            ? {
+                ...state.publishDraft,
+                media: removeMediaItem(state.publishDraft.media, id),
+              }
+            : null,
+        })),
+
+      setDraftPrimaryMedia: (id) =>
+        set((state) => ({
+          publishDraft: state.publishDraft
+            ? {
+                ...state.publishDraft,
+                media: setPrimaryMediaItem(state.publishDraft.media, id),
+              }
+            : null,
         })),
 
       clearPublishDraft: () => set({ publishDraft: null }),

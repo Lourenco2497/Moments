@@ -2,7 +2,16 @@ import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
-import { AlertTriangle, Camera, Image as ImageIcon, MapPin, Square, Video } from 'lucide-react-native';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Camera,
+  Image as ImageIcon,
+  MapPin,
+  Square,
+  Video,
+  X,
+} from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -15,15 +24,34 @@ import { MOCK_IMAGES, MockImageKey } from '@/mocks/images';
 import { useAppStore } from '@/store/useAppStore';
 import { COLORS, FONTS, RADIUS, SPACING } from '@/theme/tokens';
 import { lineToLatLngs } from '@/types/geo';
+import {
+  MAX_MOMENT_PHOTOS,
+  MAX_MOMENT_VIDEOS,
+  MomentMediaItem,
+} from '@/types/models';
+import { canAddMediaItem, countMedia } from '@/utils/momentMedia';
+
+const SIMULATED_CAMERA_POOL = [
+  MOCK_IMAGES.passadicos,
+  MOCK_IMAGES.costaNova,
+  MOCK_IMAGES.farol,
+  MOCK_IMAGES.salinas,
+  MOCK_IMAGES.parque,
+  MOCK_IMAGES.sunset,
+];
 
 export default function CaptureScreen() {
   const router = useRouter();
   const activeWalk = useAppStore((s) => s.activeWalk);
   const demoFlags = useAppStore((s) => s.demoFlags);
+  const publishDraft = useAppStore((s) => s.publishDraft);
   const setPublishDraft = useAppStore((s) => s.setPublishDraft);
+  const updatePublishDraft = useAppStore((s) => s.updatePublishDraft);
+  const addDraftMedia = useAppStore((s) => s.addDraftMedia);
+  const removeDraftMedia = useAppStore((s) => s.removeDraftMedia);
+  const setDraftPrimaryMedia = useAppStore((s) => s.setDraftPrimaryMedia);
   const showToast = useAppStore((s) => s.showToast);
 
-  const [saveToGallery, setSaveToGallery] = useState(true);
   const [isRecordingVideo, setIsRecordingVideo] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
 
@@ -62,11 +90,14 @@ export default function CaptureScreen() {
     longitude: -8.6363,
   };
   const fallbackCover = MOCK_IMAGES[route.coverKey as MockImageKey] ?? MOCK_IMAGES.passadicos;
+  const media = publishDraft?.media ?? [];
+  const counts = countMedia(media);
+  const saveToGallery = publishDraft?.saveToGallery ?? true;
 
-  const proceedToDetails = async (imageUri: string | number, mediaType: 'photo' | 'video') => {
+  const ensureDraftExists = async () => {
+    if (publishDraft) return;
     let coord = fallbackCoord;
-    let locationName = demoFlags.simulateNoGps ? 'Localização não definida' : route.title;
-
+    const locationName = demoFlags.simulateNoGps ? 'Localização não definida' : route.title;
     if (!demoFlags.simulateNoGps) {
       try {
         const perm = await Location.getForegroundPermissionsAsync();
@@ -74,20 +105,15 @@ export default function CaptureScreen() {
           const pos = await Location.getCurrentPositionAsync({
             accuracy: Location.Accuracy.Balanced,
           });
-          coord = {
-            latitude: pos.coords.latitude,
-            longitude: pos.coords.longitude,
-          };
+          coord = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
         }
       } catch {
-        // fallback silently to simulated route waypoint
+        // use simulated waypoint
       }
     }
-
     setPublishDraft({
-      imageUri,
-      mediaType,
-      saveToGallery,
+      media: [],
+      saveToGallery: true,
       title: '',
       description: '',
       category: undefined,
@@ -97,60 +123,135 @@ export default function CaptureScreen() {
       routeId: route.id,
       routeName: route.title,
     });
-    router.push('/capture/details');
+  };
+
+  const appendItems = async (items: MomentMediaItem[]) => {
+    await ensureDraftExists();
+    const res = addDraftMedia(items);
+    if (res.addedCount > 0 && !res.skippedReason) {
+      showToast(
+        res.addedCount === 1
+          ? 'Adicionado ao momento'
+          : `${res.addedCount} fotografias adicionadas`
+      );
+    }
   };
 
   const handleTakePhoto = async () => {
+    const check = canAddMediaItem(media, 'photo');
+    if (!check.ok) {
+      showToast(check.reason ?? 'Limite de fotografias atingido');
+      return;
+    }
+
     try {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (perm.granted) {
         const result = await ImagePicker.launchCameraAsync({
           mediaTypes: ['images'],
-          quality: 0.8,
+          quality: 0.65,
+          base64: true,
         });
-        if (!result.canceled && result.assets[0]?.uri) {
-          await proceedToDetails(result.assets[0].uri, 'photo');
+        if (result.canceled) return;
+        const asset = result.assets[0];
+        if (asset?.uri) {
+          await appendItems([
+            {
+              id: `media-${Date.now()}`,
+              uri: asset.uri,
+              thumbnailUri: asset.base64
+                ? `data:image/jpeg;base64,${asset.base64}`
+                : undefined,
+              type: 'photo',
+              source: 'camera',
+            },
+          ]);
           return;
         }
-        if (result.canceled) return;
       }
     } catch {
       // simulator / web camera unavailable -> simulated fallback
     }
-    showToast('Fotografia de demonstração capturada');
-    await proceedToDetails(fallbackCover, 'photo');
+
+    const demoPhoto = SIMULATED_CAMERA_POOL[counts.photos % SIMULATED_CAMERA_POOL.length];
+    await appendItems([
+      {
+        id: `media-${Date.now()}`,
+        uri: demoPhoto,
+        type: 'photo',
+        source: 'camera',
+      },
+    ]);
   };
 
   const handlePickFromGallery = async () => {
+    const check = canAddMediaItem(media, 'photo');
+    if (!check.ok) {
+      showToast(check.reason ?? 'Limite de fotografias atingido');
+      return;
+    }
+
     try {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (perm.granted) {
         const result = await ImagePicker.launchImageLibraryAsync({
           mediaTypes: ['images'],
-          quality: 0.8,
+          allowsMultipleSelection: true,
+          selectionLimit: counts.remainingPhotos,
+          quality: 0.65,
+          base64: true,
         });
-        if (!result.canceled && result.assets[0]?.uri) {
-          await proceedToDetails(result.assets[0].uri, 'photo');
+        if (result.canceled) return;
+        if (result.assets.length > 0) {
+          const picked: MomentMediaItem[] = result.assets.map((asset, idx) => ({
+            id: `media-${Date.now()}-${idx}`,
+            uri: asset.uri,
+            thumbnailUri: asset.base64
+              ? `data:image/jpeg;base64,${asset.base64}`
+              : undefined,
+            type: 'photo',
+            source: 'gallery',
+          }));
+          await appendItems(picked);
           return;
         }
-        if (result.canceled) return;
       }
     } catch {
       // fallback to demo image
     }
-    showToast('Fotografia de demonstração selecionada');
-    await proceedToDetails(MOCK_IMAGES.flamingos, 'photo');
+
+    const demoPhoto =
+      SIMULATED_CAMERA_POOL[(counts.photos + 1) % SIMULATED_CAMERA_POOL.length];
+    await appendItems([
+      {
+        id: `media-${Date.now()}`,
+        uri: demoPhoto,
+        type: 'photo',
+        source: 'gallery',
+      },
+    ]);
   };
 
   const handleStartVideo = () => {
+    const check = canAddMediaItem(media, 'video');
+    if (!check.ok) {
+      showToast(check.reason ?? 'Limite de vídeo atingido');
+      return;
+    }
     setRecordSeconds(0);
     setIsRecordingVideo(true);
   };
 
-  const handleStopAndReviewVideo = async () => {
+  const handleStopAndAddVideo = async () => {
     setIsRecordingVideo(false);
-    showToast('Vídeo simulado pronto a rever');
-    await proceedToDetails(fallbackCover, 'video');
+    await appendItems([
+      {
+        id: `media-vid-${Date.now()}`,
+        uri: fallbackCover,
+        type: 'video',
+        source: 'camera',
+      },
+    ]);
   };
 
   const formattedTimer = `00:${String(recordSeconds).padStart(2, '0')}`;
@@ -170,7 +271,17 @@ export default function CaptureScreen() {
         ) : null}
 
         <View style={styles.viewfinder}>
-          <Image source={fallbackCover} style={styles.previewImg} contentFit="cover" />
+          <Image
+            source={
+              media[0]
+                ? typeof media[0].uri === 'number'
+                  ? media[0].uri
+                  : { uri: media[0].uri }
+                : fallbackCover
+            }
+            style={styles.previewImg}
+            contentFit="cover"
+          />
           <View style={styles.viewfinderTop}>
             <View style={styles.locPill}>
               <MapPin size={13} color={COLORS.surface} />
@@ -183,17 +294,23 @@ export default function CaptureScreen() {
                 <View style={styles.recDot} />
                 <Text style={styles.recText}>REC · {formattedTimer}</Text>
               </View>
-            ) : null}
+            ) : (
+              <View style={styles.counterPill}>
+                <Text style={styles.counterText}>
+                  {counts.photos}/{MAX_MOMENT_PHOTOS} fotos · {counts.videos}/{MAX_MOMENT_VIDEOS} vídeo
+                </Text>
+              </View>
+            )}
           </View>
         </View>
 
         {isRecordingVideo ? (
           <View style={styles.videoControls}>
             <Button
-              label="Parar e rever"
+              label="Parar e juntar vídeo"
               size="lg"
               icon={<Square size={16} color={COLORS.surface} fill={COLORS.surface} />}
-              onPress={handleStopAndReviewVideo}
+              onPress={handleStopAndAddVideo}
             />
             <Button
               label="Cancelar gravação"
@@ -206,33 +323,97 @@ export default function CaptureScreen() {
             />
           </View>
         ) : (
-          <View style={styles.captureRow}>
-            <Pressable onPress={handleTakePhoto} style={styles.captureAction}>
-              <View style={styles.photoRing}>
-                <View style={styles.photoCircle}>
-                  <Camera size={24} color={COLORS.surface} />
+          <>
+            <View style={styles.captureRow}>
+              <Pressable onPress={handleTakePhoto} style={styles.captureAction}>
+                <View
+                  style={[
+                    styles.photoRing,
+                    counts.remainingPhotos === 0 && styles.disabledCircle,
+                  ]}>
+                  <View style={styles.photoCircle}>
+                    <Camera size={24} color={COLORS.surface} />
+                  </View>
                 </View>
-              </View>
-              <Text style={styles.captureLabel}>Tirar fotografia</Text>
-            </Pressable>
+                <Text style={styles.captureLabel}>Tirar fotografia</Text>
+              </Pressable>
 
-            <Pressable onPress={handleStartVideo} style={styles.captureAction}>
-              <View style={styles.videoCircle}>
-                <Video size={24} color={COLORS.primary} />
-              </View>
-              <Text style={styles.captureLabel}>Gravar vídeo</Text>
-            </Pressable>
-          </View>
+              <Pressable onPress={handleStartVideo} style={styles.captureAction}>
+                <View
+                  style={[
+                    styles.videoCircle,
+                    counts.remainingVideos === 0 && styles.disabledCircle,
+                  ]}>
+                  <Video size={24} color={COLORS.primary} />
+                </View>
+                <Text style={styles.captureLabel}>
+                  {counts.remainingVideos === 0 ? 'Vídeo adicionado' : 'Gravar vídeo (1 máx.)'}
+                </Text>
+              </Pressable>
+            </View>
+
+            <Button
+              label={`Adicionar da galeria (${counts.remainingPhotos} restantes)`}
+              variant="subtle"
+              size="md"
+              disabled={counts.remainingPhotos === 0}
+              icon={<ImageIcon size={17} color={COLORS.primary} />}
+              onPress={handlePickFromGallery}
+            />
+          </>
         )}
 
-        {!isRecordingVideo ? (
-          <Button
-            label="Escolher da galeria"
-            variant="subtle"
-            size="md"
-            icon={<ImageIcon size={17} color={COLORS.primary} />}
-            onPress={handlePickFromGallery}
-          />
+        {media.length > 0 ? (
+          <View style={styles.selectedBox}>
+            <View style={styles.selectedHeader}>
+              <Text style={styles.selectedTitle}>
+                Selecionados ({counts.photos}/{MAX_MOMENT_PHOTOS} fotos · {counts.videos}/
+                {MAX_MOMENT_VIDEOS} vídeo)
+              </Text>
+              <Text style={styles.selectedHint}>Toca para definir capa</Text>
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.thumbStrip}>
+              {media.map((item, idx) => (
+                <Pressable
+                  key={item.id}
+                  onPress={() => setDraftPrimaryMedia(item.id)}
+                  style={styles.thumbCard}>
+                  <Image
+                    source={typeof item.uri === 'number' ? item.uri : { uri: item.uri }}
+                    style={styles.thumbImg}
+                    contentFit="cover"
+                  />
+                  {idx === 0 ? (
+                    <View style={styles.coverBadge}>
+                      <Text style={styles.coverBadgeText}>Capa</Text>
+                    </View>
+                  ) : null}
+                  {item.type === 'video' ? (
+                    <View style={styles.videoBadge}>
+                      <Video size={11} color={COLORS.surface} />
+                    </View>
+                  ) : null}
+                  <Pressable
+                    onPress={() => removeDraftMedia(item.id)}
+                    style={styles.removeBtn}
+                    accessibilityLabel="Remover item">
+                    <X size={12} color={COLORS.surface} />
+                  </Pressable>
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            <Button
+              label={`Continuar para detalhes (${media.length})`}
+              size="lg"
+              icon={<ArrowRight size={18} color={COLORS.surface} />}
+              onPress={() => router.push('/capture/details')}
+            />
+          </View>
         ) : null}
 
         <View style={styles.settingsCard}>
@@ -243,7 +424,7 @@ export default function CaptureScreen() {
             <View style={styles.settingTexts}>
               <Text style={styles.settingTitle}>Localização da captura</Text>
               <Text style={styles.settingDesc}>
-                O momento fica associado à tua localização atual. Podes ajustá-la no passo seguinte.
+                Podes tirar várias fotos ou juntar da galeria (até 10 fotos e 1 vídeo) sem substituir as anteriores.
               </Text>
             </View>
           </View>
@@ -260,7 +441,10 @@ export default function CaptureScreen() {
             </View>
             <ToggleSwitch
               value={saveToGallery}
-              onValueChange={setSaveToGallery}
+              onValueChange={async (val) => {
+                await ensureDraftExists();
+                updatePublishDraft({ saveToGallery: val });
+              }}
               accessibilityLabel="Guardar na galeria"
             />
           </View>
@@ -292,7 +476,7 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
   viewfinder: {
-    height: 310,
+    height: 260,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -319,9 +503,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: RADIUS.sm,
-    maxWidth: '65%',
+    maxWidth: '55%',
   },
   locPillText: { fontFamily: FONTS.subheading, fontSize: 12, color: COLORS.surface },
+  counterPill: {
+    backgroundColor: 'rgba(45, 50, 54, 0.82)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADIUS.sm,
+  },
+  counterText: { fontFamily: FONTS.subheading, fontSize: 11, color: COLORS.surface },
   recPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -365,8 +556,63 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  disabledCircle: { opacity: 0.45 },
   captureLabel: { fontFamily: FONTS.subheading, fontSize: 13, color: COLORS.text },
   videoControls: { gap: 10 },
+  selectedBox: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 12,
+    gap: 10,
+  },
+  selectedHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  selectedTitle: { fontFamily: FONTS.heading, fontSize: 13, color: COLORS.primary },
+  selectedHint: { fontFamily: FONTS.regular, fontSize: 11, color: COLORS.textMuted },
+  thumbStrip: { gap: 8 },
+  thumbCard: {
+    width: 74,
+    height: 74,
+    borderRadius: RADIUS.sm,
+    overflow: 'hidden',
+    position: 'relative',
+    backgroundColor: COLORS.tintGreen,
+  },
+  thumbImg: { width: '100%', height: '100%' },
+  coverBadge: {
+    position: 'absolute',
+    left: 4,
+    bottom: 4,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: RADIUS.sm,
+  },
+  coverBadgeText: { fontFamily: FONTS.heading, fontSize: 10, color: COLORS.surface },
+  videoBadge: {
+    position: 'absolute',
+    left: 4,
+    top: 4,
+    backgroundColor: 'rgba(13, 89, 49, 0.85)',
+    padding: 4,
+    borderRadius: RADIUS.sm,
+  },
+  removeBtn: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: 'rgba(45, 50, 54, 0.85)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   settingsCard: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
