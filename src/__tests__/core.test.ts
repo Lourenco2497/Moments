@@ -274,6 +274,7 @@ const { getMockThumbnailByAsset } = nodeRequire('../mocks/mockThumbnails') as ty
 const { computeAchievements } = nodeRequire('../utils/achievements') as typeof import('../utils/achievements');
 const { authService } = nodeRequire('../services/authService') as typeof import('../services/authService');
 const { communityService } = nodeRequire('../services/communityService') as typeof import('../services/communityService');
+const { evaluatePasswordStrength } = nodeRequire('../utils/passwordStrength') as typeof import('../utils/passwordStrength');
 
 test('embedded mock thumbnails resolve to base64 data URIs for iOS WKWebView', () => {
   const thumb = getMockThumbnailByAsset(MOCK_MOMENTS[0].imageUri as number);
@@ -355,4 +356,12 @@ test('updateProfile, simulated auth round-trip, and communityService work consis
   assert.equal(chal?.id, overview.challenges[0].id);
 
   useAppStore.getState().resetDemo();
+});
+
+test('evaluatePasswordStrength classifies empty, weak, medium, and strong passwords', () => {
+  assert.equal(evaluatePasswordStrength('').score, 0);
+  assert.equal(evaluatePasswordStrength('abc1').score, 1);
+  assert.equal(evaluatePasswordStrength('aveiro27').score, 2);
+  assert.equal(evaluatePasswordStrength('MomentsAveiro2027').score, 3);
+  assert.equal(evaluatePasswordStrength('caminhadanaria').score, 3);
 });

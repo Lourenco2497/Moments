@@ -1,14 +1,24 @@
+import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
-import { Lock, Mail, User } from 'lucide-react-native';
+import { ArrowLeft, Lock, Mail, User } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { AppHeader } from '@/components/ui/AppHeader';
+import { AuthHeroBanner, AuthModeTabs, SocialAuthSection } from '@/components/auth/AuthChrome';
 import { Button } from '@/components/ui/Button';
+import { ModalDialog } from '@/components/ui/ModalDialog';
 import { TextInputField } from '@/components/ui/TextInputField';
 import { authService } from '@/services/authService';
 import { useAppStore } from '@/store/useAppStore';
-import { COLORS, FONTS, SPACING } from '@/theme/tokens';
+import { COLORS, FONTS, RADIUS, SPACING } from '@/theme/tokens';
+import { evaluatePasswordStrength } from '@/utils/passwordStrength';
 
 export default function RegisterScreen() {
   const router = useRouter();
@@ -22,6 +32,9 @@ export default function RegisterScreen() {
   const [emailError, setEmailError] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [legalModalTitle, setLegalModalTitle] = useState<string | null>(null);
+
+  const strength = evaluatePasswordStrength(password);
 
   const handleRegister = async () => {
     const cleanName = name.trim();
@@ -34,15 +47,33 @@ export default function RegisterScreen() {
       setEmailError('Indica um endereço de email válido.');
       return;
     }
-    if (password.trim().length < 6) {
-      setPasswordError('A palavra-passe deve ter pelo menos 6 caracteres.');
+    if (password.trim().length < 8) {
+      setPasswordError('Usa pelo menos 8 caracteres na palavra-passe.');
       return;
     }
     setSubmitting(true);
     try {
       const user = await authService.registerDemo(cleanName, cleanEmail);
       loginDemo(user);
+      if (process.env.EXPO_OS === 'ios') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
       showToast('Conta criada com sucesso!');
+      router.replace('/(tabs)');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSocialRegister = async (provider: 'Google' | 'Apple') => {
+    setSubmitting(true);
+    try {
+      const user = await authService.loginDemo();
+      loginDemo(user);
+      if (process.env.EXPO_OS === 'ios') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+      showToast(`Conta ligada via ${provider} (simulação)`);
       router.replace('/(tabs)');
     } finally {
       setSubmitting(false);
@@ -51,85 +82,203 @@ export default function RegisterScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
-      <AppHeader variant="back" title="Criar conta" hideProfile />
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={process.env.EXPO_OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}>
+          <Pressable
+            onPress={() => router.replace('/(auth)/welcome')}
+            hitSlop={10}
+            style={styles.guideLink}>
+            <ArrowLeft size={15} color={COLORS.primary} />
+            <Text style={styles.guideText}>Ver guia da aplicação</Text>
+          </Pressable>
 
-      <ScrollView
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}>
-        <View style={styles.headerTexts}>
-          <Text style={styles.title}>Junta-te ao Moments</Text>
-          <Text style={styles.subtitle}>
-            Cria o teu perfil de demonstração para explorar percursos e guardar momentos em Aveiro.
-          </Text>
-        </View>
+          <AuthHeroBanner
+            tone="amber"
+            title="Junta-te à Moments."
+            subtitle="Cria a tua conta e partilha os teus percursos."
+          />
 
-        <TextInputField
-          label="Nome completo"
-          placeholder="Ex.: Mariana Costa"
-          leadingIcon={<User size={17} color={COLORS.textMuted} />}
-          value={name}
-          onChangeText={(text) => {
-            setNameError('');
-            setName(text);
-          }}
-          error={nameError}
-        />
+          <AuthModeTabs
+            active="register"
+            onSelect={(mode) => {
+              if (mode === 'login') router.replace('/(auth)/login');
+            }}
+          />
 
-        <TextInputField
-          label="Email"
-          placeholder="nome@moments.ua.pt"
-          keyboardType="email-address"
-          autoCapitalize="none"
-          leadingIcon={<Mail size={17} color={COLORS.textMuted} />}
-          value={email}
-          onChangeText={(text) => {
-            setEmailError('');
-            setEmail(text);
-          }}
-          error={emailError}
-        />
+          <View style={styles.formCard}>
+            <TextInputField
+              label="Nome"
+              placeholder="Como te chamas?"
+              leadingIcon={<User size={18} color={COLORS.textMuted} />}
+              value={name}
+              onChangeText={(text) => {
+                setNameError('');
+                setName(text);
+              }}
+              error={nameError}
+            />
 
-        <TextInputField
-          label="Palavra-passe"
-          placeholder="••••••••"
-          isPassword
-          helper="Mínimo de 6 caracteres"
-          leadingIcon={<Lock size={17} color={COLORS.textMuted} />}
-          value={password}
-          onChangeText={(text) => {
-            setPasswordError('');
-            setPassword(text);
-          }}
-          error={passwordError}
-        />
+            <TextInputField
+              label="Email"
+              placeholder="O teu email"
+              keyboardType="email-address"
+              autoCapitalize="none"
+              leadingIcon={<Mail size={18} color={COLORS.textMuted} />}
+              value={email}
+              onChangeText={(text) => {
+                setEmailError('');
+                setEmail(text);
+              }}
+              error={emailError}
+            />
 
-        <Button
-          label={submitting ? 'A criar conta...' : 'Criar conta'}
-          size="lg"
-          disabled={submitting}
-          onPress={handleRegister}
-        />
+            <View style={styles.passwordGroup}>
+              <TextInputField
+                label="Palavra-passe"
+                placeholder="Cria uma palavra-passe"
+                isPassword
+                helper="Usa pelo menos 8 caracteres."
+                leadingIcon={<Lock size={18} color={COLORS.textMuted} />}
+                value={password}
+                onChangeText={(text) => {
+                  setPasswordError('');
+                  setPassword(text);
+                }}
+                error={passwordError}
+              />
 
-        <Pressable
-          onPress={() => router.replace('/(auth)/login')}
-          style={styles.switchLink}>
-          <Text style={styles.switchText}>
-            Já tens conta? <Text style={styles.switchBold}>Iniciar sessão</Text>
-          </Text>
-        </Pressable>
-      </ScrollView>
+              {strength.score > 0 ? (
+                <View style={styles.strengthRow}>
+                  <View style={styles.strengthBars}>
+                    {[1, 2, 3].map((segment) => (
+                      <View
+                        key={segment}
+                        style={[
+                          styles.strengthSegment,
+                          {
+                            backgroundColor:
+                              strength.score >= segment ? strength.color : COLORS.borderSubtle,
+                          },
+                        ]}
+                      />
+                    ))}
+                  </View>
+                  <Text style={[styles.strengthLabel, { color: strength.color }]}>
+                    Força: {strength.label}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+
+            <Button
+              label={submitting ? 'A criar conta...' : 'Criar conta'}
+              size="lg"
+              disabled={submitting}
+              onPress={handleRegister}
+            />
+
+            <Text style={styles.legalText}>
+              Ao criar uma conta, aceitas os{' '}
+              <Text
+                onPress={() => setLegalModalTitle('Termos de utilização')}
+                style={styles.legalLink}>
+                Termos de utilização
+              </Text>{' '}
+              e confirmas que leste a{' '}
+              <Text
+                onPress={() => setLegalModalTitle('Política de privacidade')}
+                style={styles.legalLink}>
+                Política de privacidade
+              </Text>
+              .
+            </Text>
+          </View>
+
+          <SocialAuthSection disabled={submitting} onContinueWith={handleSocialRegister} />
+
+          <Pressable
+            onPress={() => router.replace('/(auth)/login')}
+            hitSlop={8}
+            style={styles.switchLink}>
+            <Text style={styles.switchText}>
+              Já tens conta? <Text style={styles.switchBold}>Entrar</Text>
+            </Text>
+          </Pressable>
+        </ScrollView>
+      </KeyboardAvoidingView>
+
+      <ModalDialog
+        visible={Boolean(legalModalTitle)}
+        title={legalModalTitle ?? 'Informação legal'}
+        onClose={() => setLegalModalTitle(null)}>
+        <Text style={styles.modalBody}>
+          Esta versão MVP da aplicação Moments (Mestrado MCTW · Universidade de Aveiro) funciona localmente com dados de demonstração no teu dispositivo. Nenhum dado pessoal é enviado para servidores externos nesta fase.
+        </Text>
+        <Button label="Compreendido" size="md" onPress={() => setLegalModalTitle(null)} />
+      </ModalDialog>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: COLORS.background },
-  content: { padding: SPACING.lg, gap: SPACING.md },
-  headerTexts: { gap: 4, marginBottom: SPACING.xs },
-  title: { fontFamily: FONTS.heading, fontSize: 24, color: COLORS.primary },
-  subtitle: { fontFamily: FONTS.regular, fontSize: 14, color: COLORS.textMuted, lineHeight: 20 },
-  switchLink: { paddingVertical: 10, alignItems: 'center' },
-  switchText: { fontFamily: FONTS.regular, fontSize: 13, color: COLORS.textMuted },
+  flex: { flex: 1 },
+  content: { padding: SPACING.md, gap: SPACING.md, paddingBottom: SPACING.xl },
+  guideLink: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 4,
+  },
+  guideText: { fontFamily: FONTS.subheading, fontSize: 13, color: COLORS.primary },
+  formCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.xl,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    padding: SPACING.md,
+    gap: 14,
+    boxShadow: '0 8px 24px rgba(13, 89, 49, 0.06)',
+  },
+  passwordGroup: { gap: 8 },
+  strengthRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  strengthBars: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 6,
+  },
+  strengthSegment: {
+    flex: 1,
+    height: 4,
+    borderRadius: RADIUS.pill,
+  },
+  strengthLabel: { fontFamily: FONTS.heading, fontSize: 11 },
+  legalText: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    lineHeight: 18,
+    color: COLORS.textMuted,
+    textAlign: 'center',
+  },
+  legalLink: {
+    fontFamily: FONTS.subheading,
+    color: COLORS.primary,
+    textDecorationLine: 'underline',
+  },
+  switchLink: { paddingVertical: 6, alignItems: 'center' },
+  switchText: { fontFamily: FONTS.subheading, fontSize: 13, color: COLORS.textMuted },
   switchBold: { fontFamily: FONTS.heading, color: COLORS.primary },
+  modalBody: { fontFamily: FONTS.regular, fontSize: 13, color: COLORS.text, lineHeight: 20 },
 });

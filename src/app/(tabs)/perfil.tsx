@@ -113,7 +113,7 @@ export default function PerfilScreen() {
       title: 'Definições e demonstração',
       subtitle: 'Notificações, flags QA e conta',
       icon: <Settings size={19} color={COLORS.primary} />,
-      onPress: () => router.push('/settings'),
+      onPress: () => router.push('/settings/index'),
     },
   ];
 
@@ -125,7 +125,7 @@ export default function PerfilScreen() {
         hideProfile
         rightSlot={
           <Pressable
-            onPress={() => router.push('/settings')}
+            onPress={() => router.push('/settings/index')}
             style={styles.gearBtn}
             accessibilityLabel="Definições">
             <Settings size={20} color={COLORS.primary} />
