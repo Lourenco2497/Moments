@@ -8,17 +8,19 @@ export function ActiveWalkBanner() {
   const router = useRouter();
   const activeWalk = useAppStore((s) => s.activeWalk);
   const togglePauseWalk = useAppStore((s) => s.togglePauseWalk);
-  const finishWalk = useAppStore((s) => s.finishWalk);
 
   if (!activeWalk) return null;
 
+  const handleResume = () => {
+    if (activeWalk.status === 'paused') {
+      togglePauseWalk();
+    }
+    router.push('/walk/active');
+  };
+
   return (
     <View style={styles.outer}>
-      <Pressable
-        onPress={() =>
-          router.push({ pathname: '/route/[id]', params: { id: activeWalk.routeId } })
-        }
-        style={styles.banner}>
+      <Pressable onPress={() => router.push('/walk/active')} style={styles.banner}>
         <View style={styles.info}>
           <View style={styles.iconCircle}>
             <Navigation size={15} color={COLORS.primary} />
@@ -26,7 +28,7 @@ export function ActiveWalkBanner() {
           <View style={styles.texts}>
             <Text style={styles.statusLabel}>
               {activeWalk.status === 'paused' ? 'Passeio em pausa' : 'Percurso em curso'} ·{' '}
-              {activeWalk.distanceDoneKm.toFixed(1)} km
+              {activeWalk.distanceDoneKm.toFixed(1).replace('.', ',')} km
             </Text>
             <Text style={styles.routeLabel} numberOfLines={1}>
               {activeWalk.routeTitle}
@@ -34,16 +36,9 @@ export function ActiveWalkBanner() {
           </View>
         </View>
 
-        <View style={styles.actions}>
-          <Pressable onPress={togglePauseWalk} style={styles.resumeBtn}>
-            <Text style={styles.resumeText}>
-              {activeWalk.status === 'paused' ? 'Retomar' : 'Pausar'}
-            </Text>
-          </Pressable>
-          <Pressable onPress={() => finishWalk()} style={styles.finishBtn}>
-            <Text style={styles.finishText}>Terminar</Text>
-          </Pressable>
-        </View>
+        <Pressable onPress={handleResume} style={styles.resumeBtn}>
+          <Text style={styles.resumeText}>Retomar</Text>
+        </Pressable>
       </Pressable>
     </View>
   );
@@ -61,8 +56,8 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     borderWidth: 1.5,
     borderColor: COLORS.primary,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -95,31 +90,15 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: COLORS.textMuted,
   },
-  actions: {
-    flexDirection: 'row',
-    gap: 6,
-  },
   resumeBtn: {
     backgroundColor: COLORS.tintGreen,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderRadius: RADIUS.sm,
   },
   resumeText: {
     fontFamily: FONTS.heading,
     fontSize: 12,
     color: COLORS.primary,
-  },
-  finishBtn: {
-    borderWidth: 1,
-    borderColor: COLORS.dangerBorder,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: RADIUS.sm,
-  },
-  finishText: {
-    fontFamily: FONTS.heading,
-    fontSize: 12,
-    color: COLORS.danger,
   },
 });

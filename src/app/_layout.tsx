@@ -47,6 +47,11 @@ export default function RootLayout() {
           <Stack.Screen name="route/[id]" />
           <Stack.Screen name="poi/[id]" />
           <Stack.Screen name="moment/[id]" />
+          <Stack.Screen name="walk/active" />
+          <Stack.Screen name="walk/summary" />
+          <Stack.Screen name="capture/index" />
+          <Stack.Screen name="capture/details" />
+          <Stack.Screen name="capture/feedback" />
           <Stack.Screen name="search" options={{ presentation: 'modal' }} />
           <Stack.Screen name="notifications" options={{ presentation: 'modal' }} />
         </Stack>

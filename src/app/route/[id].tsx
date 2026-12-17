@@ -74,7 +74,7 @@ export default function RouteDetailScreen() {
 
   const handleStartWalk = () => {
     startWalk(route.id, route.title, route.distanceKm);
-    router.replace('/(tabs)/explorar');
+    router.push('/walk/active');
   };
 
   return (
