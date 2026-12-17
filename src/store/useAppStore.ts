@@ -387,8 +387,20 @@ export const useAppStore = create<AppState>()(
     }),
     {
       name: 'moments-store-v1',
-      version: 1,
+      version: 2,
       storage: createJSONStorage(() => safeStorage),
+      migrate: (persistedState, version) => {
+        const state = (persistedState ?? {}) as Partial<AppState>;
+        if (version < 2 && Array.isArray(state.moments)) {
+          const existingIds = new Set(state.moments.map((m) => m.id));
+          const missingSeedMoments = MOCK_MOMENTS.filter((m) => !existingIds.has(m.id));
+          return {
+            ...state,
+            moments: [...state.moments, ...missingSeedMoments],
+          };
+        }
+        return state;
+      },
       partialize: (state) => ({
         currentUser: state.currentUser,
         moments: state.moments,

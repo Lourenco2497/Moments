@@ -36,21 +36,22 @@ export function buildLeafletHtml(): string {
       height: 42px;
       border-radius: 10px;
       background: #FFFFFF;
-      border: 2px solid #0D5931;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+      border: 2px solid #FFFFFF;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.34);
       overflow: hidden;
     }
-    .moment-back-left { transform: rotate(-9deg) translate(-4px, -2px); z-index: 1; }
-    .moment-back-right { transform: rotate(8deg) translate(4px, -1px); z-index: 2; }
+    .moment-back-left { transform: rotate(-10deg) translate(-5px, -2px); z-index: 1; }
+    .moment-back-right { transform: rotate(9deg) translate(5px, -1px); z-index: 2; }
     .moment-front-card {
       position: relative;
       margin: 6px auto 0;
       width: 44px;
       height: 44px;
       border-radius: 10px;
-      border: 2.5px solid #0D5931;
+      border: 2.5px solid #FFFFFF;
+      outline: 2px solid #0D5931;
       background: #E6F0E2;
-      box-shadow: 0 3px 10px rgba(0,0,0,0.32);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.38);
       overflow: hidden;
       z-index: 3;
     }
@@ -77,8 +78,8 @@ export function buildLeafletHtml(): string {
     }
     .moment-count-badge {
       position: absolute;
-      top: 0;
-      right: 0;
+      top: -1px;
+      right: -1px;
       min-width: 22px;
       height: 22px;
       padding: 0 5px;
@@ -86,14 +87,15 @@ export function buildLeafletHtml(): string {
       background: #0D5931;
       border: 2px solid #FFFFFF;
       color: #FFFFFF;
-      font-family: sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
       font-size: 11px;
       font-weight: 800;
+      line-height: 18px;
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.28);
-      z-index: 5;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.36);
+      z-index: 6;
       box-sizing: border-box;
     }
     .user-puck {

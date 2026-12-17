@@ -269,3 +269,10 @@ test('clusterMapMoments stacks nearby moments at Cais do Senhorio into a single 
   assert.ok(caisCluster, 'Expected a 3-moment stacked cluster at Cais do Senhorio');
   assert.equal(clusters.filter((c) => c.count === 1).length, 1);
 });
+
+const { getMockThumbnailByAsset } = nodeRequire('../mocks/mockThumbnails') as typeof import('../mocks/mockThumbnails');
+
+test('embedded mock thumbnails resolve to base64 data URIs for iOS WKWebView', () => {
+  const thumb = getMockThumbnailByAsset(MOCK_MOMENTS[0].imageUri as number);
+  assert.ok(thumb && thumb.startsWith('data:image/jpeg;base64,'));
+});
