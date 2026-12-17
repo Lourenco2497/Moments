@@ -14,6 +14,7 @@ import {
   DemoFlags,
   Moment,
   MomentComment,
+  PublishDraft,
   User,
   WalkSession,
 } from '@/types/models';
@@ -56,6 +57,7 @@ export interface AppState {
   notifications: AppNotification[];
   notificationsEnabled: boolean;
   demoFlags: DemoFlags;
+  publishDraft: PublishDraft | null;
   toastMessage: string | null;
 
   loginDemo: (user?: User) => void;
@@ -80,6 +82,9 @@ export interface AppState {
   toggleJoinChallenge: (challengeId: string) => void;
 
   setDemoFlag: <K extends keyof DemoFlags>(key: K, value: DemoFlags[K]) => void;
+  setPublishDraft: (draft: PublishDraft | null) => void;
+  updatePublishDraft: (patch: Partial<PublishDraft>) => void;
+  clearPublishDraft: () => void;
   showToast: (message: string | null) => void;
   resetDemo: () => void;
 }
@@ -101,6 +106,7 @@ const initialSeedState = {
     simulateNoGps: false,
     simulateNetworkFailure: false,
   },
+  publishDraft: null as PublishDraft | null,
   toastMessage: null as string | null,
 };
 
@@ -110,7 +116,7 @@ export const useAppStore = create<AppState>()(
       ...initialSeedState,
 
       loginDemo: (user) => set({ currentUser: user ?? MOCK_USER }),
-      logout: () => set({ currentUser: null, activeWalk: null }),
+      logout: () => set({ currentUser: null, activeWalk: null, publishDraft: null }),
 
       updateProfile: (patch) =>
         set((state) => ({
@@ -316,6 +322,15 @@ export const useAppStore = create<AppState>()(
             [key]: value,
           },
         })),
+
+      setPublishDraft: (draft) => set({ publishDraft: draft }),
+
+      updatePublishDraft: (patch) =>
+        set((state) => ({
+          publishDraft: state.publishDraft ? { ...state.publishDraft, ...patch } : null,
+        })),
+
+      clearPublishDraft: () => set({ publishDraft: null }),
 
       showToast: (message) => set({ toastMessage: message }),
 

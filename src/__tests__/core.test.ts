@@ -123,3 +123,92 @@ test('momentsService respects simulateNetworkFailure and creates moments when on
 
   useAppStore.getState().resetDemo();
 });
+
+const { walksService } = nodeRequire('../services/walksService') as typeof import('../services/walksService');
+
+test('publishDraft preserves form state on NetworkError and supports video + private visibility', async () => {
+  useAppStore.getState().resetDemo();
+
+  useAppStore.getState().setPublishDraft({
+    imageUri: MOCK_MOMENTS[0].imageUri,
+    mediaType: 'video',
+    saveToGallery: true,
+    title: 'Vídeo nos passadiços',
+    description: 'Teste com falha de rede',
+    category: 'Observação de aves',
+    visibility: 'private',
+    locationName: 'Cais do Senhorio',
+    coordinate: { latitude: 40.6694, longitude: -8.6363 },
+    routeId: 'route-passadicos-ria',
+    routeName: 'Passadiços da Ria de Aveiro',
+  });
+
+  useAppStore.getState().updatePublishDraft({ title: 'Vídeo editado' });
+  const draft = useAppStore.getState().publishDraft;
+  if (!draft) throw new Error('Expected publishDraft');
+  assert.equal(draft.title, 'Vídeo editado');
+
+  await assert.rejects(
+    () =>
+      momentsService.createMoment(
+        {
+          title: draft.title,
+          description: draft.description,
+          imageUri: draft.imageUri,
+          mediaType: draft.mediaType,
+          authorId: 'user-joao',
+          authorName: 'João Martins',
+          authorHandle: '@joaomartins',
+          routeId: draft.routeId,
+          routeName: draft.routeName,
+          locationName: draft.locationName,
+          geometry: fromLatLng(draft.coordinate),
+          category: draft.category,
+          visibility: draft.visibility,
+        },
+        { simulateNoGps: false, simulateNetworkFailure: true }
+      ),
+    (err: unknown) => err instanceof NetworkError
+  );
+
+  assert.equal(useAppStore.getState().publishDraft?.title, 'Vídeo editado');
+
+  const created = await momentsService.createMoment(
+    {
+      title: draft.title,
+      description: draft.description,
+      imageUri: draft.imageUri,
+      mediaType: draft.mediaType,
+      authorId: 'user-joao',
+      authorName: 'João Martins',
+      authorHandle: '@joaomartins',
+      routeId: draft.routeId,
+      routeName: draft.routeName,
+      locationName: draft.locationName,
+      geometry: fromLatLng(draft.coordinate),
+      category: draft.category,
+      visibility: draft.visibility,
+    },
+    { simulateNoGps: false, simulateNetworkFailure: false }
+  );
+  useAppStore.getState().addMoment(created);
+  useAppStore.getState().clearPublishDraft();
+
+  assert.equal(useAppStore.getState().publishDraft, null);
+  assert.equal(useAppStore.getState().moments[0].mediaType, 'video');
+  const publicFeed = useAppStore.getState().moments.filter((m) => m.visibility !== 'private');
+  assert.ok(!publicFeed.some((m) => m.id === created.id));
+
+  const savedWalk = await walksService.saveCompletedWalk({
+    id: 'walk-test-1',
+    routeId: 'route-passadicos-ria',
+    routeTitle: 'Passadiços da Ria de Aveiro',
+    completedAt: new Date().toISOString(),
+    distanceKm: 3.6,
+    durationSeconds: 3120,
+    momentsCapturedCount: 1,
+  });
+  assert.equal(savedWalk.distanceKm, 3.6);
+
+  useAppStore.getState().resetDemo();
+});
