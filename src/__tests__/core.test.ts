@@ -271,6 +271,9 @@ test('clusterMapMoments stacks nearby moments at Cais do Senhorio into a single 
 });
 
 const { getMockThumbnailByAsset } = nodeRequire('../mocks/mockThumbnails') as typeof import('../mocks/mockThumbnails');
+const { computeAchievements } = nodeRequire('../utils/achievements') as typeof import('../utils/achievements');
+const { authService } = nodeRequire('../services/authService') as typeof import('../services/authService');
+const { communityService } = nodeRequire('../services/communityService') as typeof import('../services/communityService');
 
 test('embedded mock thumbnails resolve to base64 data URIs for iOS WKWebView', () => {
   const thumb = getMockThumbnailByAsset(MOCK_MOMENTS[0].imageUri as number);
@@ -292,6 +295,64 @@ test('isTinyDataUri and setMomentThumbnail support small camera thumbnails', () 
   useAppStore.getState().setMomentThumbnail(targetId, smallDataUri);
   const updated = useAppStore.getState().moments.find((m) => m.id === targetId);
   assert.equal(updated?.thumbnailUri, smallDataUri);
+
+  useAppStore.getState().resetDemo();
+});
+
+test('computeAchievements unlocks milestones progressively from user activity', () => {
+  const lockedAll = computeAchievements({
+    routesCompleted: 0,
+    userMomentsCount: 0,
+    savedRoutesCount: 0,
+    joinedGroupsCount: 0,
+    joinedChallengesCount: 0,
+    sessionWalksCount: 0,
+  });
+  assert.equal(lockedAll.filter((a) => a.unlocked).length, 0);
+
+  const unlockedAll = computeAchievements({
+    routesCompleted: 2,
+    userMomentsCount: 1,
+    savedRoutesCount: 1,
+    joinedGroupsCount: 1,
+    joinedChallengesCount: 1,
+    sessionWalksCount: 3,
+  });
+  assert.equal(unlockedAll.length, 6);
+  assert.equal(unlockedAll.filter((a) => a.unlocked).length, 6);
+});
+
+test('updateProfile, simulated auth round-trip, and communityService work consistently', async () => {
+  useAppStore.getState().resetDemo();
+
+  useAppStore.getState().updateProfile({
+    name: 'João M.',
+    handle: '@joao_aveiro',
+    location: 'Costa Nova',
+    bio: 'Nova biografia',
+    interests: ['Ciclismo', 'Fotografia'],
+  });
+  const edited = useAppStore.getState().currentUser;
+  assert.equal(edited?.name, 'João M.');
+  assert.equal(edited?.handle, '@joao_aveiro');
+  assert.equal(edited?.location, 'Costa Nova');
+  assert.deepEqual(edited?.interests, ['Ciclismo', 'Fotografia']);
+
+  useAppStore.getState().logout();
+  assert.equal(useAppStore.getState().currentUser, null);
+
+  const registered = await authService.registerDemo('Mariana Silva', 'mariana@ua.pt');
+  useAppStore.getState().loginDemo(registered);
+  assert.equal(useAppStore.getState().currentUser?.handle, '@marianasilva');
+
+  const overview = await communityService.getOverview();
+  assert.ok(overview.groups.length >= 3);
+  const group = await communityService.getGroupById(overview.groups[0].id);
+  const evt = await communityService.getEventById(overview.events[0].id);
+  const chal = await communityService.getChallengeById(overview.challenges[0].id);
+  assert.equal(group?.id, overview.groups[0].id);
+  assert.equal(evt?.id, overview.events[0].id);
+  assert.equal(chal?.id, overview.challenges[0].id);
 
   useAppStore.getState().resetDemo();
 });

@@ -44,6 +44,7 @@ export default function RootLayout() {
         <StatusBar style="dark" />
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="(auth)" />
           <Stack.Screen name="route/[id]" />
           <Stack.Screen name="poi/[id]" />
           <Stack.Screen name="moment/[id]" />
@@ -52,6 +53,16 @@ export default function RootLayout() {
           <Stack.Screen name="capture/index" />
           <Stack.Screen name="capture/details" />
           <Stack.Screen name="capture/feedback" />
+          <Stack.Screen name="profile/walks" />
+          <Stack.Screen name="profile/saved" />
+          <Stack.Screen name="profile/moments" />
+          <Stack.Screen name="profile/achievements" />
+          <Stack.Screen name="profile/edit" />
+          <Stack.Screen name="settings/index" />
+          <Stack.Screen name="settings/about" />
+          <Stack.Screen name="community/group/[id]" />
+          <Stack.Screen name="community/event/[id]" />
+          <Stack.Screen name="community/challenge/[id]" />
           <Stack.Screen name="search" options={{ presentation: 'modal' }} />
           <Stack.Screen name="notifications" options={{ presentation: 'modal' }} />
         </Stack>

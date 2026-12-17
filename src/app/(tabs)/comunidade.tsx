@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { Calendar, Trophy, Users } from 'lucide-react-native';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppHeader } from '@/components/ui/AppHeader';
@@ -7,6 +8,7 @@ import { COLORS, FONTS, RADIUS, SPACING } from '@/theme/tokens';
 
 // shortcut: vista leve (stub) até definição de integrações/APIs externas para grupos e eventos
 export default function ComunidadeScreen() {
+  const router = useRouter();
   const challenge = MOCK_CHALLENGES[0];
   const joinedGroupIds = useAppStore((s) => s.joinedGroupIds);
   const rsvpEventIds = useAppStore((s) => s.rsvpEventIds);
@@ -22,7 +24,14 @@ export default function ComunidadeScreen() {
     <View style={styles.screen}>
       <AppHeader variant="brand" title="Comunidade" hideSearch />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={styles.challengeCard}>
+        <Pressable
+          onPress={() =>
+            router.push({
+              pathname: '/community/challenge/[id]',
+              params: { id: challenge.id },
+            })
+          }
+          style={styles.challengeCard}>
           <View style={styles.row}>
             <Trophy size={18} color={COLORS.accent} />
             <Text style={styles.badge}>Desafio do mês · Faltam {challenge.daysLeft} dias</Text>
@@ -36,19 +45,27 @@ export default function ComunidadeScreen() {
             <View style={[styles.progressFill, { width: `${pct}%` }]} />
           </View>
           <Pressable
-            onPress={() => toggleJoinChallenge(challenge.id)}
+            onPress={(e) => {
+              e.stopPropagation();
+              toggleJoinChallenge(challenge.id);
+            }}
             style={styles.challengeBtn}>
             <Text style={styles.challengeBtnText}>
               {challengeActive ? 'A participar no desafio' : 'Participar no desafio'}
             </Text>
           </Pressable>
-        </View>
+        </Pressable>
 
         <Text style={styles.sectionTitle}>Grupos locais</Text>
         {MOCK_GROUPS.map((grp) => {
           const joined = joinedGroupIds.includes(grp.id);
           return (
-            <View key={grp.id} style={styles.card}>
+            <Pressable
+              key={grp.id}
+              onPress={() =>
+                router.push({ pathname: '/community/group/[id]', params: { id: grp.id } })
+              }
+              style={styles.card}>
               <View style={styles.cardRow}>
                 <View style={styles.cardTexts}>
                   <View style={styles.row}>
@@ -60,14 +77,17 @@ export default function ComunidadeScreen() {
                   </Text>
                 </View>
                 <Pressable
-                  onPress={() => toggleJoinGroup(grp.id)}
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    toggleJoinGroup(grp.id);
+                  }}
                   style={[styles.pillBtn, joined && styles.pillBtnActive]}>
                   <Text style={[styles.pillBtnText, joined && styles.pillBtnTextActive]}>
                     {joined ? 'Já participas' : 'Aderir'}
                   </Text>
                 </Pressable>
               </View>
-            </View>
+            </Pressable>
           );
         })}
 
@@ -75,7 +95,12 @@ export default function ComunidadeScreen() {
         {MOCK_EVENTS.map((evt) => {
           const going = rsvpEventIds.includes(evt.id);
           return (
-            <View key={evt.id} style={styles.card}>
+            <Pressable
+              key={evt.id}
+              onPress={() =>
+                router.push({ pathname: '/community/event/[id]', params: { id: evt.id } })
+              }
+              style={styles.card}>
               <View style={styles.cardRow}>
                 <View style={styles.cardTexts}>
                   <View style={styles.row}>
@@ -87,16 +112,23 @@ export default function ComunidadeScreen() {
                   </Text>
                 </View>
                 <Pressable
-                  onPress={() => toggleRsvpEvent(evt.id)}
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    toggleRsvpEvent(evt.id);
+                  }}
                   style={[styles.pillBtn, going && styles.pillBtnActive]}>
                   <Text style={[styles.pillBtnText, going && styles.pillBtnTextActive]}>
                     {going ? 'Confirmado' : 'Participar'}
                   </Text>
                 </Pressable>
               </View>
-            </View>
+            </Pressable>
           );
         })}
+
+        <Text style={styles.stubHint}>
+          Pré-visualização leve de grupos e eventos locais em Aveiro (integração externa prevista no 2.º semestre).
+        </Text>
       </ScrollView>
     </View>
   );
@@ -166,4 +198,12 @@ const styles = StyleSheet.create({
   },
   pillBtnText: { fontFamily: FONTS.heading, fontSize: 12, color: COLORS.primary },
   pillBtnTextActive: { color: COLORS.primary },
+  stubHint: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    color: COLORS.textMuted,
+    textAlign: 'center',
+    marginTop: SPACING.sm,
+    lineHeight: 18,
+  },
 });
