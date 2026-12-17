@@ -15,7 +15,7 @@ extensions['.png'] = (m) => {
 };
 
 const { clusterMapMoments } = nodeRequire('../components/map/momentClustering') as typeof import('../components/map/momentClustering');
-const { appendMediaItems, removeMediaItem, setPrimaryMediaItem } = nodeRequire('../utils/momentMedia') as typeof import('../utils/momentMedia');
+const { appendMediaItems, isTinyDataUri, MAX_MAP_THUMBNAIL_CHARS, removeMediaItem, setPrimaryMediaItem } = nodeRequire('../utils/momentMedia') as typeof import('../utils/momentMedia');
 const { MOCK_MOMENTS, MOCK_POIS, MOCK_ROUTES } = nodeRequire('../mocks/data') as typeof import('../mocks/data');
 const { NetworkError } = nodeRequire('../services/apiClient') as typeof import('../services/apiClient');
 const { momentsService } = nodeRequire('../services/momentsService') as typeof import('../services/momentsService');
@@ -275,4 +275,23 @@ const { getMockThumbnailByAsset } = nodeRequire('../mocks/mockThumbnails') as ty
 test('embedded mock thumbnails resolve to base64 data URIs for iOS WKWebView', () => {
   const thumb = getMockThumbnailByAsset(MOCK_MOMENTS[0].imageUri as number);
   assert.ok(thumb && thumb.startsWith('data:image/jpeg;base64,'));
+});
+
+test('isTinyDataUri and setMomentThumbnail support small camera thumbnails', () => {
+  useAppStore.getState().resetDemo();
+
+  const smallDataUri = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+  const hugeDataUri = `data:image/jpeg;base64,${'A'.repeat(MAX_MAP_THUMBNAIL_CHARS + 100)}`;
+
+  assert.equal(isTinyDataUri(smallDataUri), true);
+  assert.equal(isTinyDataUri('file:///var/mobile/photo.jpg'), false);
+  assert.equal(isTinyDataUri(hugeDataUri), false);
+  assert.equal(isTinyDataUri(undefined), false);
+
+  const targetId = useAppStore.getState().moments[0].id;
+  useAppStore.getState().setMomentThumbnail(targetId, smallDataUri);
+  const updated = useAppStore.getState().moments.find((m) => m.id === targetId);
+  assert.equal(updated?.thumbnailUri, smallDataUri);
+
+  useAppStore.getState().resetDemo();
 });

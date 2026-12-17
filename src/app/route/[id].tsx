@@ -13,6 +13,7 @@ import { Chip } from '@/components/ui/Chip';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ModalDialog } from '@/components/ui/ModalDialog';
 import { MomentCard } from '@/components/ui/MomentCard';
+import { useBackfillMomentThumbnails } from '@/hooks/useBackfillMomentThumbnails';
 import { routesService } from '@/services/routesService';
 import { useAppStore } from '@/store/useAppStore';
 import { COLORS, FONTS, RADIUS, SPACING } from '@/theme/tokens';
@@ -47,6 +48,8 @@ export default function RouteDetailScreen() {
     if (categoryFilter === 'Todas as fotos') return base;
     return base.filter((m) => m.category === categoryFilter);
   }, [moments, route, categoryFilter]);
+
+  useBackfillMomentThumbnails(routeMoments);
 
   const coords = useMemo(() => (route ? lineToLatLngs(route.geometry) : []), [route]);
 

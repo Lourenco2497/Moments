@@ -29,7 +29,8 @@ import {
   MAX_MOMENT_VIDEOS,
   MomentMediaItem,
 } from '@/types/models';
-import { canAddMediaItem, countMedia } from '@/utils/momentMedia';
+import { canAddMediaItem, countMedia, createMediaId } from '@/utils/momentMedia';
+import { generateMapThumbnail } from '@/utils/thumbnailGenerator';
 
 const SIMULATED_CAMERA_POOL = [
   MOCK_IMAGES.passadicos,
@@ -149,19 +150,17 @@ export default function CaptureScreen() {
       if (perm.granted) {
         const result = await ImagePicker.launchCameraAsync({
           mediaTypes: ['images'],
-          quality: 0.65,
-          base64: true,
+          quality: 0.7,
         });
         if (result.canceled) return;
         const asset = result.assets[0];
         if (asset?.uri) {
+          const thumbnailUri = await generateMapThumbnail(asset.uri);
           await appendItems([
             {
-              id: `media-${Date.now()}`,
+              id: createMediaId('media-cam'),
               uri: asset.uri,
-              thumbnailUri: asset.base64
-                ? `data:image/jpeg;base64,${asset.base64}`
-                : undefined,
+              thumbnailUri,
               type: 'photo',
               source: 'camera',
             },
@@ -198,20 +197,19 @@ export default function CaptureScreen() {
           mediaTypes: ['images'],
           allowsMultipleSelection: true,
           selectionLimit: counts.remainingPhotos,
-          quality: 0.65,
-          base64: true,
+          quality: 0.7,
         });
         if (result.canceled) return;
         if (result.assets.length > 0) {
-          const picked: MomentMediaItem[] = result.assets.map((asset, idx) => ({
-            id: `media-${Date.now()}-${idx}`,
-            uri: asset.uri,
-            thumbnailUri: asset.base64
-              ? `data:image/jpeg;base64,${asset.base64}`
-              : undefined,
-            type: 'photo',
-            source: 'gallery',
-          }));
+          const picked: MomentMediaItem[] = await Promise.all(
+            result.assets.map(async (asset) => ({
+              id: createMediaId('media-gal'),
+              uri: asset.uri,
+              thumbnailUri: await generateMapThumbnail(asset.uri),
+              type: 'photo',
+              source: 'gallery',
+            }))
+          );
           await appendItems(picked);
           return;
         }

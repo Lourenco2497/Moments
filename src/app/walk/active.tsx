@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ModalDialog } from '@/components/ui/ModalDialog';
 import { formatRelativeTime } from '@/components/ui/MomentCard';
+import { useBackfillMomentThumbnails } from '@/hooks/useBackfillMomentThumbnails';
 import { MOCK_ROUTES } from '@/mocks/data';
 import { walksService } from '@/services/walksService';
 import { useAppStore } from '@/store/useAppStore';
@@ -55,6 +56,8 @@ export default function ActiveWalkScreen() {
     if (!route) return [];
     return moments.filter((m) => m.routeId === route.id && m.visibility !== 'private');
   }, [moments, route]);
+
+  useBackfillMomentThumbnails(routeMoments);
 
   if (!activeWalk || !route) {
     return (

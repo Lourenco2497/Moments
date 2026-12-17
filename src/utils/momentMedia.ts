@@ -85,6 +85,12 @@ export function setPrimaryMediaItem(
 
 let mediaSequence = 0;
 
+export const MAX_MAP_THUMBNAIL_CHARS = 60_000;
+
+export function isTinyDataUri(uri?: string): uri is string {
+  return Boolean(uri && uri.startsWith('data:image/') && uri.length <= MAX_MAP_THUMBNAIL_CHARS);
+}
+
 export function createMediaId(prefix = 'media'): string {
   mediaSequence += 1;
   return `${prefix}-${Date.now()}-${mediaSequence}`;

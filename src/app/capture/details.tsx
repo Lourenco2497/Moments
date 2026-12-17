@@ -22,7 +22,8 @@ import { useAppStore } from '@/store/useAppStore';
 import { COLORS, FONTS, RADIUS, SPACING } from '@/theme/tokens';
 import { fromLatLng, lineToLatLngs } from '@/types/geo';
 import { MAX_MOMENT_PHOTOS, MAX_MOMENT_VIDEOS, MomentMediaItem } from '@/types/models';
-import { countMedia, createMediaId } from '@/utils/momentMedia';
+import { countMedia, createMediaId, isTinyDataUri } from '@/utils/momentMedia';
+import { generateMapThumbnail } from '@/utils/thumbnailGenerator';
 
 const DEFAULT_CATEGORIES = ['Natureza', 'Paisagem', 'Observação de fauna', 'Pôr do sol', 'Nenhuma'];
 
@@ -97,19 +98,18 @@ export default function CaptureDetailsScreen() {
           mediaTypes: ['images'],
           allowsMultipleSelection: true,
           selectionLimit: counts.remainingPhotos,
-          quality: 0.65,
-          base64: true,
+          quality: 0.7,
         });
         if (!res.canceled && res.assets.length > 0) {
-          const picked: MomentMediaItem[] = res.assets.map((asset, idx) => ({
-            id: `media-gal-${Date.now()}-${idx}`,
-            uri: asset.uri,
-            thumbnailUri: asset.base64
-              ? `data:image/jpeg;base64,${asset.base64}`
-              : undefined,
-            type: 'photo',
-            source: 'gallery',
-          }));
+          const picked: MomentMediaItem[] = await Promise.all(
+            res.assets.map(async (asset) => ({
+              id: createMediaId('media-gal'),
+              uri: asset.uri,
+              thumbnailUri: await generateMapThumbnail(asset.uri),
+              type: 'photo',
+              source: 'gallery',
+            }))
+          );
           setMediaError('');
           addDraftMedia(picked);
           setGalleryModalVisible(false);
@@ -171,6 +171,10 @@ export default function CaptureDetailsScreen() {
     const coverItem =
       publishDraft.media.find((m) => m.type === 'photo') ?? publishDraft.media[0];
     const hasOnlyVideo = publishDraft.media.every((m) => m.type === 'video');
+    let coverThumbnail = coverItem.thumbnailUri;
+    if (typeof coverItem.uri === 'string' && !isTinyDataUri(coverThumbnail)) {
+      coverThumbnail = (await generateMapThumbnail(coverItem.uri)) ?? coverThumbnail;
+    }
 
     try {
       const created = await momentsService.createMoment(
@@ -180,7 +184,7 @@ export default function CaptureDetailsScreen() {
             publishDraft.description.trim() ||
             'Partilhado durante um passeio pela região de Aveiro.',
           imageUri: coverItem.uri,
-          thumbnailUri: coverItem.thumbnailUri,
+          thumbnailUri: coverThumbnail,
           mediaType: hasOnlyVideo ? 'video' : 'photo',
           media: publishDraft.media,
           authorId: currentUser?.id ?? 'user-joao',

@@ -21,6 +21,7 @@ import {
 } from '@/types/models';
 import {
   appendMediaItems,
+  isTinyDataUri,
   removeMediaItem,
   setPrimaryMediaItem,
 } from '@/utils/momentMedia';
@@ -77,6 +78,7 @@ export interface AppState {
   toggleLikeMoment: (momentId: string) => void;
   addComment: (momentId: string, comment: MomentComment) => void;
   addMoment: (moment: Moment) => void;
+  setMomentThumbnail: (momentId: string, thumbnailUri: string) => void;
 
   startWalk: (routeId: string, routeTitle: string, distanceTotalKm: number) => void;
   tickWalk: () => void;
@@ -209,6 +211,13 @@ export const useAppStore = create<AppState>()(
                 },
               }
             : null,
+        })),
+
+      setMomentThumbnail: (momentId, thumbnailUri) =>
+        set((state) => ({
+          moments: state.moments.map((m) =>
+            m.id === momentId ? { ...m, thumbnailUri } : m
+          ),
         })),
 
       startWalk: (routeId, routeTitle, distanceTotalKm) =>
@@ -387,19 +396,34 @@ export const useAppStore = create<AppState>()(
     }),
     {
       name: 'moments-store-v1',
-      version: 2,
+      version: 3,
       storage: createJSONStorage(() => safeStorage),
       migrate: (persistedState, version) => {
-        const state = (persistedState ?? {}) as Partial<AppState>;
-        if (version < 2 && Array.isArray(state.moments)) {
-          const existingIds = new Set(state.moments.map((m) => m.id));
+        let next = (persistedState ?? {}) as Partial<AppState>;
+        if (version < 2 && Array.isArray(next.moments)) {
+          const existingIds = new Set(next.moments.map((m) => m.id));
           const missingSeedMoments = MOCK_MOMENTS.filter((m) => !existingIds.has(m.id));
-          return {
-            ...state,
-            moments: [...state.moments, ...missingSeedMoments],
+          next = {
+            ...next,
+            moments: [...next.moments, ...missingSeedMoments],
           };
         }
-        return state;
+        if (version < 3 && Array.isArray(next.moments)) {
+          next = {
+            ...next,
+            moments: next.moments.map((m) => ({
+              ...m,
+              thumbnailUri: isTinyDataUri(m.thumbnailUri) ? m.thumbnailUri : undefined,
+              media: m.media?.map((item) => ({
+                ...item,
+                thumbnailUri: isTinyDataUri(item.thumbnailUri)
+                  ? item.thumbnailUri
+                  : undefined,
+              })),
+            })),
+          };
+        }
+        return next;
       },
       partialize: (state) => ({
         currentUser: state.currentUser,
