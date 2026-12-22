@@ -5,7 +5,7 @@
     "owner": "lourenzo2005s-team",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/moments-icon.png",
+    "icon": "./assets/images/moments-icon-square.png",
     "scheme": "moments",
     "userInterfaceStyle": "light",
     "ios": {
@@ -16,9 +16,8 @@
       "package": "pt.ua.moments",
       "adaptiveIcon": {
         "backgroundColor": "#0D5931",
-        "foregroundImage": "./assets/images/moments-icon.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "foregroundImage": "./assets/images/moments-adaptive-foreground.png",
+        "monochromeImage": "./assets/images/moments-adaptive-monochrome.png"
       },
       "predictiveBackGestureEnabled": false
     },
