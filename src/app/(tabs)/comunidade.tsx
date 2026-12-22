@@ -3,9 +3,13 @@ import { useRouter } from 'expo-router';
 import {
   Bike,
   Bird,
+  CalendarPlus,
   ChevronRight,
   Footprints,
+  Globe,
+  Lock,
   MapPin,
+  RefreshCw,
   Search,
   Users,
   X,
@@ -33,6 +37,10 @@ function formatPtNumber(value: number): string {
   return value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 }
 
+function generateInviteCode(): string {
+  return `RIA-${Math.floor(1000 + Math.random() * 9000)}`;
+}
+
 function renderGroupIcon(iconKey?: CommunityGroup['iconKey']) {
   if (iconKey === 'bike') return <Bike size={20} color={COLORS.primary} />;
   if (iconKey === 'bird') return <Bird size={20} color={COLORS.primary} />;
@@ -46,10 +54,12 @@ export default function ComunidadeScreen() {
 
   const joinedGroupIds = useAppStore((s) => s.joinedGroupIds);
   const customGroups = useAppStore((s) => s.customGroups);
+  const customEvents = useAppStore((s) => s.customEvents);
   const rsvpEventIds = useAppStore((s) => s.rsvpEventIds);
   const joinedChallengeIds = useAppStore((s) => s.joinedChallengeIds);
   const toggleJoinGroup = useAppStore((s) => s.toggleJoinGroup);
   const createCommunityGroup = useAppStore((s) => s.createCommunityGroup);
+  const joinPrivateGroup = useAppStore((s) => s.joinPrivateGroup);
   const toggleRsvpEvent = useAppStore((s) => s.toggleRsvpEvent);
   const toggleJoinChallenge = useAppStore((s) => s.toggleJoinChallenge);
 
@@ -59,14 +69,22 @@ export default function ComunidadeScreen() {
   const [groupName, setGroupName] = useState('');
   const [groupDescription, setGroupDescription] = useState('');
   const [groupTopic, setGroupTopic] = useState<string>('Caminhadas');
+  const [groupPrivacy, setGroupPrivacy] = useState<'public' | 'private'>('public');
+  const [groupInviteCode, setGroupInviteCode] = useState(generateInviteCode);
   const [groupNameError, setGroupNameError] = useState('');
+  const [groupCodeError, setGroupCodeError] = useState('');
+
+  const [privateJoinTarget, setPrivateJoinTarget] = useState<CommunityGroup | null>(null);
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [joinCodeError, setJoinCodeError] = useState('');
 
   const allGroups = useMemo(() => [...customGroups, ...MOCK_GROUPS], [customGroups]);
+  const allEvents = useMemo(() => [...customEvents, ...MOCK_EVENTS], [customEvents]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const filteredEvents = useMemo(() => {
-    return MOCK_EVENTS.filter((evt) => {
+    return allEvents.filter((evt) => {
       const matchesCategory =
         selectedFilter === 'Todos' || evt.category === selectedFilter;
       const matchesQuery =
@@ -77,7 +95,7 @@ export default function ComunidadeScreen() {
         evt.category.toLowerCase().includes(normalizedQuery);
       return matchesCategory && matchesQuery;
     });
-  }, [selectedFilter, normalizedQuery]);
+  }, [allEvents, selectedFilter, normalizedQuery]);
 
   const filteredGroups = useMemo(() => {
     return allGroups.filter((grp) => {
@@ -105,16 +123,38 @@ export default function ComunidadeScreen() {
       setGroupNameError('Indica o nome do grupo.');
       return;
     }
-    createCommunityGroup({
+    if (groupPrivacy === 'private' && groupInviteCode.trim().length < 4) {
+      setGroupCodeError('O código especial deve ter pelo menos 4 caracteres.');
+      return;
+    }
+    const created = createCommunityGroup({
       name: groupName,
       description: groupDescription,
       topic: groupTopic,
+      privacy: groupPrivacy,
+      inviteCode: groupPrivacy === 'private' ? groupInviteCode : undefined,
     });
     setGroupName('');
     setGroupDescription('');
     setGroupTopic('Caminhadas');
+    setGroupPrivacy('public');
+    setGroupInviteCode(generateInviteCode());
     setGroupNameError('');
+    setGroupCodeError('');
     setCreateGroupVisible(false);
+    router.push({ pathname: '/community/group/[id]', params: { id: created.id } });
+  };
+
+  const handleConfirmJoinPrivate = () => {
+    if (!privateJoinTarget) return;
+    const res = joinPrivateGroup(privateJoinTarget.id, joinCodeInput);
+    if (!res.ok) {
+      setJoinCodeError(res.error ?? 'Código inválido.');
+      return;
+    }
+    setPrivateJoinTarget(null);
+    setJoinCodeInput('');
+    setJoinCodeError('');
   };
 
   return (
@@ -282,10 +322,18 @@ export default function ComunidadeScreen() {
           ) : (
             filteredEvents.map((evt) => {
               const going = rsvpEventIds.includes(evt.id);
-              const count = evt.participantsCount + (going ? 1 : 0);
-              const coverImg = evt.coverKey
-                ? MOCK_IMAGES[evt.coverKey as MockImageKey]
-                : undefined;
+              const count = evt.isUserCreated
+                ? going
+                  ? evt.participantsCount
+                  : Math.max(0, evt.participantsCount - 1)
+                : evt.participantsCount + (going ? 1 : 0);
+              const coverSource = evt.coverUri
+                ? typeof evt.coverUri === 'number'
+                  ? evt.coverUri
+                  : { uri: evt.coverUri }
+                : evt.coverKey
+                  ? MOCK_IMAGES[evt.coverKey as MockImageKey]
+                  : undefined;
 
               return (
                 <Pressable
@@ -294,9 +342,9 @@ export default function ComunidadeScreen() {
                     router.push({ pathname: '/community/event/[id]', params: { id: evt.id } })
                   }
                   style={styles.eventCard}>
-                  {coverImg ? (
+                  {coverSource ? (
                     <View style={styles.eventImageWrap}>
-                      <Image source={coverImg} style={styles.eventImage} contentFit="cover" />
+                      <Image source={coverSource} style={styles.eventImage} contentFit="cover" />
                       {evt.badgeLabel ? (
                         <View style={styles.eventDateBadge}>
                           <Text style={styles.eventBadgeText}>{evt.badgeLabel}</Text>
@@ -310,7 +358,7 @@ export default function ComunidadeScreen() {
                     </View>
                   ) : null}
 
-                  <Text style={coverImg ? styles.eventMeta : styles.eventMetaHighlight}>
+                  <Text style={coverSource ? styles.eventMeta : styles.eventMetaHighlight}>
                     {evt.dateLabel}
                     {evt.distanceNote ? ` · ${evt.distanceNote}` : ''}
                   </Text>
@@ -408,6 +456,12 @@ export default function ComunidadeScreen() {
                         <Text style={styles.groupTitle} numberOfLines={2}>
                           {grp.name}
                         </Text>
+                        {grp.privacy === 'private' ? (
+                          <View style={styles.privateBadge}>
+                            <Lock size={10} color={COLORS.neutral} />
+                            <Text style={styles.privateBadgeText}>Privado</Text>
+                          </View>
+                        ) : null}
                         {grp.isUserCreated ? (
                           <View style={styles.testBadge}>
                             <Text style={styles.testBadgeText}>Teste</Text>
@@ -421,12 +475,34 @@ export default function ComunidadeScreen() {
                   </View>
 
                   <View style={styles.groupBottomRow}>
-                    <Text style={styles.groupMembers}>
-                      {formatPtNumber(memberCount)} {memberCount === 1 ? 'membro' : 'membros'}
-                    </Text>
+                    <View style={styles.groupBottomLeft}>
+                      <Text style={styles.groupMembers}>
+                        {formatPtNumber(memberCount)} {memberCount === 1 ? 'membro' : 'membros'}
+                      </Text>
+                      {grp.isUserCreated && joined ? (
+                        <Pressable
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            router.push({
+                              pathname: '/community/create-event',
+                              params: { groupId: grp.id },
+                            });
+                          }}
+                          style={styles.createEventLink}>
+                          <CalendarPlus size={13} color={COLORS.primary} />
+                          <Text style={styles.createEventLinkText}>Criar evento</Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
                     <Pressable
                       onPress={(e) => {
                         e.stopPropagation();
+                        if (!joined && grp.privacy === 'private') {
+                          setJoinCodeInput('');
+                          setJoinCodeError('');
+                          setPrivateJoinTarget(grp);
+                          return;
+                        }
                         toggleJoinGroup(grp.id);
                       }}
                       style={[styles.groupBtn, joined && styles.groupBtnActive]}>
@@ -463,6 +539,7 @@ export default function ComunidadeScreen() {
         onClose={() => {
           setCreateGroupVisible(false);
           setGroupNameError('');
+          setGroupCodeError('');
         }}>
         <Text style={styles.modalSubtitle}>Preenche uma proposta de grupo.</Text>
         <TextInputField
@@ -483,6 +560,82 @@ export default function ComunidadeScreen() {
           multiline
         />
         <View style={styles.topicSection}>
+          <Text style={styles.topicLabel}>Privacidade do grupo</Text>
+          <View style={styles.privacyRow}>
+            <Pressable
+              onPress={() => {
+                setGroupPrivacy('public');
+                setGroupCodeError('');
+              }}
+              style={[
+                styles.privacyOption,
+                groupPrivacy === 'public' && styles.privacyOptionActive,
+              ]}>
+              <Globe
+                size={15}
+                color={groupPrivacy === 'public' ? COLORS.surface : COLORS.primary}
+              />
+              <Text
+                style={[
+                  styles.privacyOptionText,
+                  groupPrivacy === 'public' && styles.privacyOptionTextActive,
+                ]}>
+                Público
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setGroupPrivacy('private')}
+              style={[
+                styles.privacyOption,
+                groupPrivacy === 'private' && styles.privacyOptionActive,
+              ]}>
+              <Lock
+                size={15}
+                color={groupPrivacy === 'private' ? COLORS.surface : COLORS.primary}
+              />
+              <Text
+                style={[
+                  styles.privacyOptionText,
+                  groupPrivacy === 'private' && styles.privacyOptionTextActive,
+                ]}>
+                Privado
+              </Text>
+            </Pressable>
+          </View>
+          <Text style={styles.privacyHint}>
+            {groupPrivacy === 'public'
+              ? 'Qualquer utilizador pode ver e aderir livremente.'
+              : 'É necessário um código especial para aderir ao grupo.'}
+          </Text>
+        </View>
+
+        {groupPrivacy === 'private' ? (
+          <View style={styles.codeBox}>
+            <TextInputField
+              label="Código especial de convite"
+              placeholder="RIA-1234"
+              autoCapitalize="characters"
+              value={groupInviteCode}
+              onChangeText={(text) => {
+                setGroupInviteCode(text.toUpperCase());
+                if (groupCodeError) setGroupCodeError('');
+              }}
+              error={groupCodeError}
+              helper="Partilha este código com quem queres convidar."
+            />
+            <Pressable
+              onPress={() => {
+                setGroupInviteCode(generateInviteCode());
+                setGroupCodeError('');
+              }}
+              style={styles.regenBtn}>
+              <RefreshCw size={13} color={COLORS.primary} />
+              <Text style={styles.regenBtnText}>Gerar novo código</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        <View style={styles.topicSection}>
           <Text style={styles.topicLabel}>Categoria</Text>
           <View style={styles.topicChips}>
             {GROUP_TOPICS.map((topic) => (
@@ -496,6 +649,32 @@ export default function ComunidadeScreen() {
           </View>
         </View>
         <Button label="Criar grupo" size="md" onPress={handleCreateGroup} />
+      </ModalDialog>
+
+      {/* Join Private Group Modal */}
+      <ModalDialog
+        visible={Boolean(privateJoinTarget)}
+        title="Entrar em grupo privado"
+        onClose={() => {
+          setPrivateJoinTarget(null);
+          setJoinCodeInput('');
+          setJoinCodeError('');
+        }}>
+        <Text style={styles.modalSubtitle}>
+          Introduz o código especial para aderir a «{privateJoinTarget?.name ?? ''}».
+        </Text>
+        <TextInputField
+          label="Código especial"
+          placeholder="Ex.: RIA-1234"
+          autoCapitalize="characters"
+          value={joinCodeInput}
+          onChangeText={(text) => {
+            setJoinCodeInput(text.toUpperCase());
+            if (joinCodeError) setJoinCodeError('');
+          }}
+          error={joinCodeError}
+        />
+        <Button label="Confirmar adesão" size="md" onPress={handleConfirmJoinPrivate} />
       </ModalDialog>
     </View>
   );
@@ -756,7 +935,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   groupTexts: { flex: 1, gap: 2 },
-  groupTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  groupTitleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
   groupTitle: {
     fontFamily: FONTS.heading,
     fontSize: 15,
@@ -764,6 +943,18 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     flexShrink: 1,
   },
+  privateBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#FFF5E0',
+    borderWidth: 1,
+    borderColor: COLORS.accent,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: RADIUS.sm,
+  },
+  privateBadgeText: { fontFamily: FONTS.heading, fontSize: 10, color: COLORS.neutral },
   testBadge: {
     backgroundColor: COLORS.tintGreen,
     paddingHorizontal: 7,
@@ -778,6 +969,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
+  groupBottomLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1, flexWrap: 'wrap' },
+  createEventLink: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  createEventLinkText: { fontFamily: FONTS.heading, fontSize: 12, color: COLORS.primary },
   groupMembers: { fontFamily: FONTS.body, fontSize: 12, color: COLORS.textMuted },
   groupBtn: {
     height: 36,
@@ -825,4 +1019,27 @@ const styles = StyleSheet.create({
   topicSection: { gap: 6 },
   topicLabel: { fontFamily: FONTS.heading, fontSize: 13, color: COLORS.primary },
   topicChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  privacyRow: { flexDirection: 'row', gap: 8 },
+  privacyOption: {
+    flex: 1,
+    height: 42,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surface,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  privacyOptionActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  privacyOptionText: { fontFamily: FONTS.heading, fontSize: 13, color: COLORS.primary },
+  privacyOptionTextActive: { color: COLORS.surface },
+  privacyHint: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textMuted },
+  codeBox: { gap: 6 },
+  regenBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start' },
+  regenBtnText: { fontFamily: FONTS.heading, fontSize: 12, color: COLORS.primary },
 });

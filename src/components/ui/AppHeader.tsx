@@ -24,6 +24,12 @@ export function AppHeader({
 }: AppHeaderProps) {
   const router = useRouter();
   const unreadCount = useAppStore((s) => s.notifications.filter((n) => !n.read).length);
+  const avatarUri = useAppStore((s) => s.currentUser?.avatarUri);
+  const avatarSource = avatarUri
+    ? typeof avatarUri === 'number'
+      ? avatarUri
+      : { uri: avatarUri }
+    : null;
 
   if (variant === 'back') {
     return (
@@ -46,7 +52,11 @@ export function AppHeader({
             onPress={() => router.push('/(tabs)/perfil')}
             style={styles.avatar}
             accessibilityLabel="Ir para o perfil">
-            <User size={18} color={COLORS.surface} />
+            {avatarSource ? (
+              <Image source={avatarSource} style={styles.avatarImg} contentFit="cover" />
+            ) : (
+              <User size={18} color={COLORS.surface} />
+            )}
           </Pressable>
         ) : null}
       </View>
@@ -85,7 +95,11 @@ export function AppHeader({
             onPress={() => router.push('/(tabs)/perfil')}
             style={styles.avatar}
             accessibilityLabel="Perfil">
-            <User size={18} color={COLORS.surface} />
+            {avatarSource ? (
+              <Image source={avatarSource} style={styles.avatarImg} contentFit="cover" />
+            ) : (
+              <User size={18} color={COLORS.surface} />
+            )}
           </Pressable>
         ) : null}
         {rightSlot}
@@ -164,5 +178,10 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.lightGreen,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarImg: {
+    width: '100%',
+    height: '100%',
   },
 });

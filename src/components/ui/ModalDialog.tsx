@@ -1,6 +1,6 @@
 import { X } from 'lucide-react-native';
 import { ReactNode } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { COLORS, FONTS, RADIUS, SPACING } from '@/theme/tokens';
 
 interface ModalDialogProps {
@@ -28,7 +28,13 @@ export function ModalDialog({ visible, title, onClose, children }: ModalDialogPr
               <X size={18} color={COLORS.text} />
             </Pressable>
           </View>
-          <View style={styles.body}>{children}</View>
+          <ScrollView
+            bounces={false}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.body}>
+            {children}
+          </ScrollView>
         </Pressable>
       </Pressable>
     </Modal>
@@ -46,6 +52,7 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 380,
+    maxHeight: '85%',
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.lg,
     borderCurve: 'continuous',

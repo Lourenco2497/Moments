@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import {
   Award,
@@ -6,6 +7,7 @@ import {
   ChevronRight,
   Footprints,
   Settings,
+  Trophy,
   UserCheck,
 } from 'lucide-react-native';
 import { useMemo } from 'react';
@@ -13,9 +15,14 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppHeader } from '@/components/ui/AppHeader';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { MOCK_CHALLENGES } from '@/mocks/data';
 import { useAppStore } from '@/store/useAppStore';
 import { COLORS, FONTS, RADIUS, SPACING } from '@/theme/tokens';
 import { computeAchievements } from '@/utils/achievements';
+
+function formatPtNumber(value: number): string {
+  return value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
 
 export default function PerfilScreen() {
   const router = useRouter();
@@ -51,6 +58,13 @@ export default function PerfilScreen() {
     completedWalks.length,
   ]);
 
+  const joinedChallenges = useMemo(() => {
+    const active = MOCK_CHALLENGES.filter((c) => joinedChallengeIds.includes(c.id));
+    return active.sort((a, b) =>
+      a.id === 'challenge-nov' ? -1 : b.id === 'challenge-nov' ? 1 : 0
+    );
+  }, [joinedChallengeIds]);
+
   if (!user) {
     return (
       <View style={styles.screen}>
@@ -80,6 +94,11 @@ export default function PerfilScreen() {
     .toUpperCase();
 
   const savedTotal = savedRouteIds.length + savedPlaceIds.length;
+  const avatarSource = user.avatarUri
+    ? typeof user.avatarUri === 'number'
+      ? user.avatarUri
+      : { uri: user.avatarUri }
+    : null;
 
   const menuItems = [
     {
@@ -137,7 +156,11 @@ export default function PerfilScreen() {
         <View style={styles.profileCard}>
           <View style={styles.heroTop}>
             <View style={styles.avatarCircle}>
-              <Text style={styles.avatarText}>{initials || 'M'}</Text>
+              {avatarSource ? (
+                <Image source={avatarSource} style={styles.avatarImage} contentFit="cover" />
+              ) : (
+                <Text style={styles.avatarText}>{initials || 'M'}</Text>
+              )}
             </View>
             <View style={styles.identityCol}>
               <Text style={styles.name}>{user.name}</Text>
@@ -191,6 +214,61 @@ export default function PerfilScreen() {
               <Text style={styles.statLabel}>Guardados</Text>
             </Pressable>
           </View>
+        </View>
+
+        <View style={styles.challengeSection}>
+          <Text style={styles.sectionHeading}>Desafio atual</Text>
+          {joinedChallenges.length === 0 ? (
+            <Pressable
+              onPress={() => router.push('/(tabs)/comunidade')}
+              style={styles.emptyChallengeCard}>
+              <View style={styles.emptyChallengeIcon}>
+                <Trophy size={18} color={COLORS.primary} />
+              </View>
+              <View style={styles.emptyChallengeTexts}>
+                <Text style={styles.emptyChallengeTitle}>Ainda sem desafio ativo</Text>
+                <Text style={styles.emptyChallengeSub}>
+                  Explora a Comunidade para participar no desafio mensal de Aveiro.
+                </Text>
+              </View>
+              <ChevronRight size={18} color={COLORS.textMuted} />
+            </Pressable>
+          ) : (
+            joinedChallenges.map((ch) => {
+              const pct = Math.min(100, Math.round((ch.progressKm / ch.goalKm) * 100));
+              const isMonthly = ch.id === 'challenge-nov';
+              return (
+                <Pressable
+                  key={ch.id}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/community/challenge/[id]',
+                      params: { id: ch.id },
+                    })
+                  }
+                  style={styles.challengeCard}>
+                  <View style={styles.challengeTopRow}>
+                    <View style={styles.challengeBadge}>
+                      <Text style={styles.challengeBadgeText}>
+                        {isMonthly ? 'DESAFIO DO MÊS' : 'DESAFIO ATIVO'}
+                      </Text>
+                    </View>
+                    <Text style={styles.challengeDays}>Faltam {ch.daysLeft} dias</Text>
+                  </View>
+                  <Text style={styles.challengeTitle}>{ch.title}</Text>
+                  <View style={styles.challengeProgressRow}>
+                    <Text style={styles.challengeProgressText}>
+                      {formatPtNumber(ch.progressKm)} de {formatPtNumber(ch.goalKm)} km
+                    </Text>
+                    <Text style={styles.challengePct}>{pct}%</Text>
+                  </View>
+                  <View style={styles.challengeTrack}>
+                    <View style={[styles.challengeFill, { width: `${Math.max(4, pct)}%` }]} />
+                  </View>
+                </Pressable>
+              );
+            })
+          )}
         </View>
 
         <View style={styles.menuCard}>
@@ -249,7 +327,9 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primary,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
+  avatarImage: { width: '100%', height: '100%' },
   avatarText: { fontFamily: FONTS.heading, fontSize: 20, color: COLORS.surface },
   identityCol: { flex: 1, gap: 2 },
   name: { fontFamily: FONTS.heading, fontSize: 20, color: COLORS.primary },
@@ -277,6 +357,66 @@ const styles = StyleSheet.create({
   statBox: { alignItems: 'center', flex: 1, paddingVertical: 4 },
   statValue: { fontFamily: FONTS.heading, fontSize: 20, color: COLORS.primary },
   statLabel: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textMuted },
+  challengeSection: { gap: 8 },
+  sectionHeading: { fontFamily: FONTS.heading, fontSize: 15, color: COLORS.primary },
+  challengeCard: {
+    backgroundColor: COLORS.primary,
+    borderRadius: RADIUS.lg,
+    borderCurve: 'continuous',
+    padding: 14,
+    gap: 8,
+  },
+  challengeTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  challengeBadge: {
+    backgroundColor: COLORS.lightGreen,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADIUS.sm,
+  },
+  challengeBadgeText: { fontFamily: FONTS.heading, fontSize: 10, color: COLORS.primary },
+  challengeDays: { fontFamily: FONTS.heading, fontSize: 12, color: COLORS.surface },
+  challengeTitle: { fontFamily: FONTS.heading, fontSize: 17, color: COLORS.surface },
+  challengeProgressRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  challengeProgressText: { fontFamily: FONTS.subheading, fontSize: 12, color: COLORS.tintGreen },
+  challengePct: { fontFamily: FONTS.heading, fontSize: 12, color: COLORS.lightGreen },
+  challengeTrack: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255,255,255,0.25)',
+    overflow: 'hidden',
+  },
+  challengeFill: { height: '100%', backgroundColor: COLORS.lightGreen, borderRadius: 3 },
+  emptyChallengeCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 14,
+  },
+  emptyChallengeIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.tintSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyChallengeTexts: { flex: 1, gap: 2 },
+  emptyChallengeTitle: { fontFamily: FONTS.heading, fontSize: 14, color: COLORS.primary },
+  emptyChallengeSub: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textMuted },
   menuCard: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.lg,

@@ -62,6 +62,7 @@ export default function RootLayout() {
           <Stack.Screen name="community/group/[id]" />
           <Stack.Screen name="community/event/[id]" />
           <Stack.Screen name="community/challenge/[id]" />
+          <Stack.Screen name="community/create-event" />
           <Stack.Screen name="search" options={{ presentation: 'modal' }} />
           <Stack.Screen name="notifications" options={{ presentation: 'modal' }} />
         </Stack>

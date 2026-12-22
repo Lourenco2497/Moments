@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist, StateStorage } from 'zustand/middleware';
 import {
   MOCK_COMMENTS,
+  MOCK_GROUPS,
   MOCK_MOMENTS,
   MOCK_NOTIFICATIONS,
   MOCK_ROUTES,
@@ -10,6 +11,7 @@ import {
 } from '@/mocks/data';
 import {
   AppNotification,
+  CommunityEvent,
   CommunityGroup,
   CompletedWalk,
   DemoFlags,
@@ -58,13 +60,16 @@ export interface AppState {
   savedRouteIds: string[];
   savedPlaceIds: string[];
   activeWalk: WalkSession | null;
+  walkPausedForCapture: boolean;
   completedWalks: CompletedWalk[];
   joinedGroupIds: string[];
   customGroups: CommunityGroup[];
+  customEvents: CommunityEvent[];
   rsvpEventIds: string[];
   joinedChallengeIds: string[];
   notifications: AppNotification[];
   notificationsEnabled: boolean;
+  demoPasswordUpdatedAt: string | null;
   demoFlags: DemoFlags;
   publishDraft: PublishDraft | null;
   toastMessage: string | null;
@@ -72,8 +77,9 @@ export interface AppState {
   loginDemo: (user?: User) => void;
   logout: () => void;
   updateProfile: (
-    patch: Partial<Pick<User, 'name' | 'handle' | 'location' | 'bio' | 'interests'>>
+    patch: Partial<Pick<User, 'name' | 'handle' | 'location' | 'bio' | 'interests' | 'avatarUri'>>
   ) => void;
+  changeDemoPassword: (newPassword: string) => { ok: boolean; error?: string };
   setNotificationsEnabled: (enabled: boolean) => void;
   markAllNotificationsRead: () => void;
 
@@ -88,6 +94,8 @@ export interface AppState {
   tickWalk: () => void;
   togglePauseWalk: () => void;
   resumeWalk: () => void;
+  pauseWalkForCapture: () => void;
+  resumeWalkAfterCapture: () => void;
   finishWalk: () => CompletedWalk | null;
 
   toggleJoinGroup: (groupId: string) => void;
@@ -95,7 +103,23 @@ export interface AppState {
     name: string;
     description: string;
     topic?: string;
+    privacy?: 'public' | 'private';
+    inviteCode?: string;
   }) => CommunityGroup;
+  joinPrivateGroup: (groupId: string, code: string) => { ok: boolean; error?: string };
+  createCommunityEvent: (input: {
+    groupId: string;
+    groupName: string;
+    title: string;
+    dateLabel: string;
+    place: string;
+    routeId: string;
+    category: string;
+    coverKey?: string;
+    coverUri?: string;
+    distanceNote?: string;
+    description?: string;
+  }) => CommunityEvent;
   toggleRsvpEvent: (eventId: string) => void;
   toggleJoinChallenge: (challengeId: string) => void;
 
@@ -117,13 +141,16 @@ const initialSeedState = {
   savedRouteIds: ['route-passadicos-ria'],
   savedPlaceIds: [] as string[],
   activeWalk: null as WalkSession | null,
+  walkPausedForCapture: false,
   completedWalks: [] as CompletedWalk[],
   joinedGroupIds: ['grp-1'],
   customGroups: [] as CommunityGroup[],
+  customEvents: [] as CommunityEvent[],
   rsvpEventIds: [] as string[],
   joinedChallengeIds: ['challenge-pedais'],
   notifications: MOCK_NOTIFICATIONS,
   notificationsEnabled: true,
+  demoPasswordUpdatedAt: null as string | null,
   demoFlags: {
     simulateNoGps: false,
     simulateNetworkFailure: false,
@@ -138,13 +165,33 @@ export const useAppStore = create<AppState>()(
       ...initialSeedState,
 
       loginDemo: (user) => set({ currentUser: user ?? MOCK_USER }),
-      logout: () => set({ currentUser: null, activeWalk: null, publishDraft: null }),
+      logout: () =>
+        set({
+          currentUser: null,
+          activeWalk: null,
+          walkPausedForCapture: false,
+          publishDraft: null,
+        }),
 
       updateProfile: (patch) =>
         set((state) => ({
           currentUser: state.currentUser ? { ...state.currentUser, ...patch } : null,
           toastMessage: 'Perfil atualizado',
         })),
+
+      changeDemoPassword: (newPassword) => {
+        if (newPassword.trim().length < 6) {
+          return {
+            ok: false,
+            error: 'A nova palavra-passe deve ter pelo menos 6 caracteres.',
+          };
+        }
+        set({
+          demoPasswordUpdatedAt: new Date().toISOString(),
+          toastMessage: 'Palavra-passe atualizada (demonstração)',
+        });
+        return { ok: true };
+      },
 
       setNotificationsEnabled: (enabled) => set({ notificationsEnabled: enabled }),
 
@@ -277,6 +324,7 @@ export const useAppStore = create<AppState>()(
                   ...state.activeWalk,
                   status: state.activeWalk.status === 'active' ? 'paused' : 'active',
                 },
+                walkPausedForCapture: false,
               }
             : state
         ),
@@ -289,8 +337,35 @@ export const useAppStore = create<AppState>()(
                   ...state.activeWalk,
                   status: 'active',
                 },
+                walkPausedForCapture: false,
+              }
+            : { walkPausedForCapture: false }
+        ),
+
+      pauseWalkForCapture: () =>
+        set((state) =>
+          state.activeWalk && state.activeWalk.status === 'active'
+            ? {
+                activeWalk: {
+                  ...state.activeWalk,
+                  status: 'paused',
+                },
+                walkPausedForCapture: true,
               }
             : state
+        ),
+
+      resumeWalkAfterCapture: () =>
+        set((state) =>
+          state.activeWalk && state.walkPausedForCapture
+            ? {
+                activeWalk: {
+                  ...state.activeWalk,
+                  status: 'active',
+                },
+                walkPausedForCapture: false,
+              }
+            : { walkPausedForCapture: false }
         ),
 
       finishWalk: () => {
@@ -307,6 +382,7 @@ export const useAppStore = create<AppState>()(
         };
         set((state) => ({
           activeWalk: null,
+          walkPausedForCapture: false,
           completedWalks: [completed, ...state.completedWalks],
           currentUser: state.currentUser
             ? {
@@ -333,8 +409,14 @@ export const useAppStore = create<AppState>()(
           };
         }),
 
-      createCommunityGroup: ({ name, description, topic }) => {
+      createCommunityGroup: ({ name, description, topic, privacy, inviteCode }) => {
         const cleanTopic = topic?.trim() || 'Caminhadas';
+        const groupPrivacy: 'public' | 'private' = privacy === 'private' ? 'private' : 'public';
+        const generatedCode = `RIA-${Math.floor(1000 + Math.random() * 9000)}`;
+        const resolvedCode =
+          groupPrivacy === 'private'
+            ? inviteCode?.trim().toUpperCase() || generatedCode
+            : undefined;
         const iconKey: CommunityGroup['iconKey'] =
           cleanTopic === 'Ciclismo'
             ? 'bike'
@@ -354,6 +436,8 @@ export const useAppStore = create<AppState>()(
           iconKey,
           filterCategory: cleanTopic,
           isUserCreated: true,
+          privacy: groupPrivacy,
+          inviteCode: resolvedCode,
           membersCount: 1,
         };
         set((state) => ({
@@ -361,9 +445,86 @@ export const useAppStore = create<AppState>()(
           joinedGroupIds: state.joinedGroupIds.includes(newGroup.id)
             ? state.joinedGroupIds
             : [newGroup.id, ...state.joinedGroupIds],
-          toastMessage: 'Grupo de teste criado com sucesso',
+          toastMessage:
+            groupPrivacy === 'private'
+              ? `Grupo privado criado · Código: ${resolvedCode}`
+              : 'Grupo criado com sucesso',
         }));
         return newGroup;
+      },
+
+      joinPrivateGroup: (groupId, code) => {
+        const allGroups = [...get().customGroups, ...MOCK_GROUPS];
+        const group = allGroups.find((g) => g.id === groupId);
+        if (!group) {
+          return { ok: false, error: 'Grupo não encontrado.' };
+        }
+        const expected = group.inviteCode?.trim().toUpperCase();
+        const provided = code.trim().toUpperCase();
+        if (!expected || provided !== expected) {
+          return {
+            ok: false,
+            error: 'Código especial inválido. Verifica e tenta novamente.',
+          };
+        }
+        set((state) => ({
+          joinedGroupIds: state.joinedGroupIds.includes(groupId)
+            ? state.joinedGroupIds
+            : [...state.joinedGroupIds, groupId],
+          toastMessage: 'Adesão ao grupo privado confirmada',
+        }));
+        return { ok: true };
+      },
+
+      createCommunityEvent: ({
+        groupId,
+        groupName,
+        title,
+        dateLabel,
+        place,
+        routeId,
+        category,
+        coverKey,
+        coverUri,
+        distanceNote,
+        description,
+      }) => {
+        const initials =
+          groupName
+            .split(' ')
+            .filter(Boolean)
+            .slice(0, 2)
+            .map((part) => part[0])
+            .join('')
+            .toUpperCase() || 'GR';
+        const newEvent: CommunityEvent = {
+          id: `evt-custom-${Date.now()}`,
+          title: title.trim(),
+          dateLabel: dateLabel.trim(),
+          place: place.trim(),
+          organizer: groupName.trim(),
+          organizerRole: 'Grupo da comunidade',
+          organizerInitials: initials,
+          participantsCount: 1,
+          attendeeUnit: 'inscritos',
+          badgeLabel: 'Novo evento',
+          coverKey: coverUri ? undefined : coverKey || 'sunset',
+          coverUri,
+          distanceNote: distanceNote?.trim() || undefined,
+          description: description?.trim() || undefined,
+          category: category.trim() || 'Caminhadas',
+          routeId,
+          groupId,
+          isUserCreated: true,
+        };
+        set((state) => ({
+          customEvents: [newEvent, ...state.customEvents],
+          rsvpEventIds: state.rsvpEventIds.includes(newEvent.id)
+            ? state.rsvpEventIds
+            : [newEvent.id, ...state.rsvpEventIds],
+          toastMessage: 'Evento publicado na comunidade',
+        }));
+        return newEvent;
       },
 
       toggleRsvpEvent: (eventId) =>
@@ -453,7 +614,7 @@ export const useAppStore = create<AppState>()(
     }),
     {
       name: 'moments-store-v1',
-      version: 4,
+      version: 5,
       storage: createJSONStorage(() => safeStorage),
       migrate: (persistedState, version) => {
         let next = (persistedState ?? {}) as Partial<AppState>;
@@ -486,6 +647,14 @@ export const useAppStore = create<AppState>()(
             customGroups: Array.isArray(next.customGroups) ? next.customGroups : [],
           };
         }
+        if (version < 5) {
+          next = {
+            ...next,
+            customEvents: Array.isArray(next.customEvents) ? next.customEvents : [],
+            demoPasswordUpdatedAt:
+              typeof next.demoPasswordUpdatedAt === 'string' ? next.demoPasswordUpdatedAt : null,
+          };
+        }
         return next;
       },
       partialize: (state) => ({
@@ -498,10 +667,12 @@ export const useAppStore = create<AppState>()(
         completedWalks: state.completedWalks,
         joinedGroupIds: state.joinedGroupIds,
         customGroups: state.customGroups,
+        customEvents: state.customEvents,
         rsvpEventIds: state.rsvpEventIds,
         joinedChallengeIds: state.joinedChallengeIds,
         notifications: state.notifications,
         notificationsEnabled: state.notificationsEnabled,
+        demoPasswordUpdatedAt: state.demoPasswordUpdatedAt,
         demoFlags: state.demoFlags,
       }),
     }

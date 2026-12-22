@@ -14,7 +14,7 @@ extensions['.png'] = (m) => {
   m.exports = 1;
 };
 
-const { clusterMapMoments } = nodeRequire('../components/map/momentClustering') as typeof import('../components/map/momentClustering');
+const { clusterMapMoments, countNearbyMoments } = nodeRequire('../components/map/momentClustering') as typeof import('../components/map/momentClustering');
 const { appendMediaItems, isTinyDataUri, MAX_MAP_THUMBNAIL_CHARS, removeMediaItem, setPrimaryMediaItem } = nodeRequire('../utils/momentMedia') as typeof import('../utils/momentMedia');
 const { MOCK_MOMENTS, MOCK_POIS, MOCK_ROUTES } = nodeRequire('../mocks/data') as typeof import('../mocks/data');
 const { NetworkError } = nodeRequire('../services/apiClient') as typeof import('../services/apiClient');
@@ -449,4 +449,123 @@ test('createCommunityGroup adds a test group, joins it, and clears on resetDemo'
   useAppStore.getState().resetDemo();
   assert.equal(useAppStore.getState().customGroups.length, 0);
   assert.ok(!useAppStore.getState().joinedGroupIds.includes(created.id));
+});
+
+test('pauseWalkForCapture and resumeWalkAfterCapture preserve manual pause state', () => {
+  useAppStore.getState().resetDemo();
+  useAppStore.getState().startWalk('route-passadicos-ria', 'Passadiços da Ria de Aveiro', 10.4);
+
+  // Active walk auto-pauses when entering capture and resumes when leaving
+  useAppStore.getState().pauseWalkForCapture();
+  assert.equal(useAppStore.getState().activeWalk?.status, 'paused');
+  assert.equal(useAppStore.getState().walkPausedForCapture, true);
+  useAppStore.getState().resumeWalkAfterCapture();
+  assert.equal(useAppStore.getState().activeWalk?.status, 'active');
+  assert.equal(useAppStore.getState().walkPausedForCapture, false);
+
+  // Manually paused walk stays paused after leaving capture without publishing
+  useAppStore.getState().togglePauseWalk();
+  assert.equal(useAppStore.getState().activeWalk?.status, 'paused');
+  useAppStore.getState().pauseWalkForCapture();
+  assert.equal(useAppStore.getState().walkPausedForCapture, false);
+  useAppStore.getState().resumeWalkAfterCapture();
+  assert.equal(useAppStore.getState().activeWalk?.status, 'paused');
+
+  useAppStore.getState().resetDemo();
+});
+
+test('private groups enforce invite codes and createCommunityEvent links route and cover', () => {
+  useAppStore.getState().resetDemo();
+
+  const priv = useAppStore.getState().createCommunityGroup({
+    name: 'Clube Secreto da Ria',
+    description: 'Saídas restritas',
+    topic: 'Caminhadas',
+    privacy: 'private',
+    inviteCode: 'ria-2027',
+  });
+  assert.equal(priv.privacy, 'private');
+  assert.equal(priv.inviteCode, 'RIA-2027');
+
+  // Leave group to test joining with invite code
+  useAppStore.getState().toggleJoinGroup(priv.id);
+  assert.ok(!useAppStore.getState().joinedGroupIds.includes(priv.id));
+
+  const wrong = useAppStore.getState().joinPrivateGroup(priv.id, 'ERRADO');
+  assert.equal(wrong.ok, false);
+  assert.ok(!useAppStore.getState().joinedGroupIds.includes(priv.id));
+
+  const ok = useAppStore.getState().joinPrivateGroup(priv.id, 'ria-2027');
+  assert.equal(ok.ok, true);
+  assert.ok(useAppStore.getState().joinedGroupIds.includes(priv.id));
+
+  const pub = useAppStore.getState().createCommunityGroup({
+    name: 'Passeio Aberto',
+    description: 'Todos bem-vindos',
+    privacy: 'public',
+  });
+  assert.equal(pub.privacy, 'public');
+  assert.equal(pub.inviteCode, undefined);
+
+  const evt = useAppStore.getState().createCommunityEvent({
+    groupId: priv.id,
+    groupName: priv.name,
+    title: 'Caminhada ao amanhecer',
+    dateLabel: 'Sáb · 08:00',
+    place: 'Cais do Senhorio',
+    routeId: 'route-passadicos-ria',
+    category: 'Caminhadas',
+    coverKey: 'passadicos',
+    distanceNote: '10,4 km',
+  });
+  assert.ok(evt.id.startsWith('evt-custom-'));
+  assert.equal(evt.groupId, priv.id);
+  assert.equal(evt.routeId, 'route-passadicos-ria');
+  assert.equal(evt.coverKey, 'passadicos');
+  assert.ok(useAppStore.getState().rsvpEventIds.includes(evt.id));
+
+  useAppStore.getState().resetDemo();
+  assert.equal(useAppStore.getState().customEvents.length, 0);
+});
+
+test('avatarUri update and changeDemoPassword validate length and persist session state', () => {
+  useAppStore.getState().resetDemo();
+
+  useAppStore.getState().updateProfile({ avatarUri: 'file:///demo/avatar.jpg' });
+  assert.equal(useAppStore.getState().currentUser?.avatarUri, 'file:///demo/avatar.jpg');
+
+  const shortPass = useAppStore.getState().changeDemoPassword('123');
+  assert.equal(shortPass.ok, false);
+  assert.equal(useAppStore.getState().demoPasswordUpdatedAt, null);
+
+  const validPass = useAppStore.getState().changeDemoPassword('aveiro2027');
+  assert.equal(validPass.ok, true);
+  assert.ok(typeof useAppStore.getState().demoPasswordUpdatedAt === 'string');
+
+  useAppStore.getState().resetDemo();
+  assert.equal(useAppStore.getState().demoPasswordUpdatedAt, null);
+});
+
+test('clusterMapMoments merges newly published nearby moments into the closest stack with updated count and thumbnails', () => {
+  const baseMoments = MOCK_MOMENTS.filter((m) => m.routeId === 'route-passadicos-ria').map((m) => ({
+    id: m.id,
+    title: m.title,
+    coord: toLatLng(m.geometry),
+    imageUrl: 'https://example.com/mock.jpg',
+  }));
+
+  // ~300m north of Cais do Senhorio (40.6694, -8.6363) — inside 0.45km default radius
+  const newNearbyCoord = { latitude: 40.6721, longitude: -8.6363 };
+  assert.equal(countNearbyMoments(newNearbyCoord, baseMoments), 3);
+
+  const clusters = clusterMapMoments([
+    { id: 'new-no-thumb', title: 'Sem miniatura ainda', coord: newNearbyCoord },
+    ...baseMoments,
+  ]);
+  assert.equal(clusters.length, 2);
+
+  const stacked = clusters.find((c) => c.count === 4);
+  assert.ok(stacked, 'Expected cluster of 4 moments at Cais do Senhorio');
+  assert.equal(stacked.primaryImageUrl, 'https://example.com/mock.jpg');
+  assert.equal(stacked.secondaryImageUrl, 'https://example.com/mock.jpg');
 });

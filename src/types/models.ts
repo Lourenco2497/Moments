@@ -23,6 +23,7 @@ export interface User {
   location: string;
   memberSince: string;
   bio: string;
+  avatarUri?: string | number;
   interests: string[];
   stats: {
     routesCompleted: number;
@@ -118,6 +119,8 @@ export interface CommunityGroup {
   iconKey?: 'bike' | 'bird' | 'trail' | 'users';
   filterCategory?: string;
   isUserCreated?: boolean;
+  privacy?: 'public' | 'private';
+  inviteCode?: string;
   membersCount: number;
   description: string;
   routeId?: string;
@@ -135,7 +138,11 @@ export interface CommunityEvent {
   attendeeUnit?: string;
   badgeLabel?: string;
   coverKey?: string;
+  coverUri?: string | number;
   distanceNote?: string;
+  description?: string;
+  groupId?: string;
+  isUserCreated?: boolean;
   category: string;
   routeId?: string;
 }

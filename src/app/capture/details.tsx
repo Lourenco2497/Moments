@@ -6,6 +6,7 @@ import { Camera, Eye, EyeOff, Image as ImageIcon, MapPin, Video, X } from 'lucid
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { countNearbyMoments } from '@/components/map/momentClustering';
 import { MomentsMap } from '@/components/map/MomentsMap';
 import { AppHeader } from '@/components/ui/AppHeader';
 import { Button } from '@/components/ui/Button';
@@ -20,7 +21,7 @@ import { NetworkError } from '@/services/apiClient';
 import { momentsService } from '@/services/momentsService';
 import { useAppStore } from '@/store/useAppStore';
 import { COLORS, FONTS, RADIUS, SPACING } from '@/theme/tokens';
-import { fromLatLng, lineToLatLngs } from '@/types/geo';
+import { fromLatLng, interpolatePointAlongLine, lineToLatLngs, toLatLng } from '@/types/geo';
 import { MAX_MOMENT_PHOTOS, MAX_MOMENT_VIDEOS, MomentMediaItem } from '@/types/models';
 import { countMedia, createMediaId, isTinyDataUri } from '@/utils/momentMedia';
 import { generateMapThumbnail } from '@/utils/thumbnailGenerator';
@@ -39,6 +40,7 @@ const GALLERY_SAMPLES = [
 export default function CaptureDetailsScreen() {
   const router = useRouter();
   const activeWalk = useAppStore((s) => s.activeWalk);
+  const moments = useAppStore((s) => s.moments);
   const currentUser = useAppStore((s) => s.currentUser);
   const demoFlags = useAppStore((s) => s.demoFlags);
   const publishDraft = useAppStore((s) => s.publishDraft);
@@ -65,6 +67,28 @@ export default function CaptureDetailsScreen() {
     () => (activeWalk ? MOCK_ROUTES.find((r) => r.id === activeWalk.routeId) ?? null : null),
     [activeWalk]
   );
+
+  const currentWalkCoord = useMemo(() => {
+    if (!activeRoute || !activeWalk) return undefined;
+    const coords = lineToLatLngs(activeRoute.geometry);
+    const progress =
+      activeWalk.distanceTotalKm > 0
+        ? Math.min(1, activeWalk.distanceDoneKm / activeWalk.distanceTotalKm)
+        : 0;
+    return interpolatePointAlongLine(coords, progress);
+  }, [activeRoute, activeWalk]);
+
+  const nearbyCount = useMemo(() => {
+    if (!publishDraft) return 0;
+    const routePublicMoments = moments
+      .filter(
+        (m) =>
+          m.visibility !== 'private' &&
+          (!publishDraft.routeId || m.routeId === publishDraft.routeId)
+      )
+      .map((m) => ({ coord: toLatLng(m.geometry) }));
+    return countNearbyMoments(publishDraft.coordinate, routePublicMoments);
+  }, [moments, publishDraft]);
 
   if (!publishDraft) {
     return (
@@ -364,7 +388,9 @@ export default function CaptureDetailsScreen() {
               <Text style={styles.locMeta}>
                 {isLocationUnset
                   ? 'Toca em Alterar para escolher no mapa'
-                  : 'Associada ao percurso'}
+                  : nearbyCount > 0
+                    ? `Junto a ${nearbyCount} ${nearbyCount === 1 ? 'momento' : 'momentos'} neste local · ficam agrupados no mapa`
+                    : 'Associada ao percurso'}
               </Text>
             </View>
             <Button
@@ -540,6 +566,7 @@ export default function CaptureDetailsScreen() {
               setLocationError('');
               updatePublishDraft({
                 locationName: activeRoute?.title ?? 'Passadiços da Ria de Aveiro',
+                ...(currentWalkCoord ? { coordinate: currentWalkCoord } : {}),
               });
               setLocationModalVisible(false);
             }}

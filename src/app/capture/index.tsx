@@ -23,7 +23,7 @@ import { MOCK_ROUTES } from '@/mocks/data';
 import { MOCK_IMAGES, MockImageKey } from '@/mocks/images';
 import { useAppStore } from '@/store/useAppStore';
 import { COLORS, FONTS, RADIUS, SPACING } from '@/theme/tokens';
-import { interpolatePointAlongLine, lineToLatLngs } from '@/types/geo';
+import { haversineKm, interpolatePointAlongLine, lineToLatLngs } from '@/types/geo';
 import {
   MAX_MOMENT_PHOTOS,
   MAX_MOMENT_VIDEOS,
@@ -100,7 +100,9 @@ export default function CaptureScreen() {
   const saveToGallery = publishDraft?.saveToGallery ?? true;
 
   const ensureDraftExists = async () => {
-    if (publishDraft) return;
+    if (publishDraft && publishDraft.media.length > 0 && publishDraft.routeId === route.id) {
+      return;
+    }
     let coord = fallbackCoord;
     const locationName = demoFlags.simulateNoGps ? 'Localização não definida' : route.title;
     if (!demoFlags.simulateNoGps) {
@@ -110,7 +112,10 @@ export default function CaptureScreen() {
           const pos = await Location.getCurrentPositionAsync({
             accuracy: Location.Accuracy.Balanced,
           });
-          coord = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+          const gpsCoord = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+          if (haversineKm(gpsCoord, fallbackCoord) <= 0.5) {
+            coord = gpsCoord;
+          }
         }
       } catch {
         // use simulated waypoint

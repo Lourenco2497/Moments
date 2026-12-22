@@ -1,6 +1,8 @@
 import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
+import { Image as ImageIcon, Plus } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { FlatList, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { AppHeader } from '@/components/ui/AppHeader';
@@ -10,10 +12,15 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ModalDialog } from '@/components/ui/ModalDialog';
 import { formatRelativeTime, MomentCard } from '@/components/ui/MomentCard';
 import { TextInputField } from '@/components/ui/TextInputField';
+import { MOCK_ROUTES } from '@/mocks/data';
+import { MOCK_IMAGES, MockImageKey } from '@/mocks/images';
+import { NetworkError } from '@/services/apiClient';
 import { momentsService } from '@/services/momentsService';
 import { useAppStore } from '@/store/useAppStore';
 import { COLORS, FONTS, RADIUS, SPACING } from '@/theme/tokens';
+import { fromLatLng, interpolatePointAlongLine, lineToLatLngs } from '@/types/geo';
 import { Moment } from '@/types/models';
+import { generateMapThumbnail } from '@/utils/thumbnailGenerator';
 
 const FEED_FILTERS = [
   'Para ti',
@@ -24,25 +31,67 @@ const FEED_FILTERS = [
   'Pôr do sol',
 ] as const;
 
+const POST_CATEGORIES = [
+  'Paisagem',
+  'Ciclismo',
+  'Observação de fauna',
+  'Em família',
+  'Pôr do sol',
+  'Caminhada',
+] as const;
+
+const POST_PHOTO_OPTIONS: { key: MockImageKey; label: string }[] = [
+  { key: 'passadicos', label: 'Passadiços' },
+  { key: 'costaNova', label: 'Costa Nova' },
+  { key: 'sunset', label: 'Pôr do sol' },
+  { key: 'flamingos', label: 'Flamingos' },
+  { key: 'bicicleta', label: 'Bicicleta' },
+  { key: 'salinas', label: 'Salinas' },
+  { key: 'farol', label: 'Farol' },
+  { key: 'dunas', label: 'Dunas' },
+  { key: 'bioria', label: 'BioRia' },
+  { key: 'parque', label: 'Parque' },
+];
+
 export default function NovidadesScreen() {
   const router = useRouter();
   const moments = useAppStore((s) => s.moments);
   const currentUser = useAppStore((s) => s.currentUser);
+  const demoFlags = useAppStore((s) => s.demoFlags);
   const savedRouteIds = useAppStore((s) => s.savedRouteIds);
   const commentsByMomentId = useAppStore((s) => s.commentsByMomentId);
   const toggleLikeMoment = useAppStore((s) => s.toggleLikeMoment);
   const toggleSaveRoute = useAppStore((s) => s.toggleSaveRoute);
   const addComment = useAppStore((s) => s.addComment);
+  const addMoment = useAppStore((s) => s.addMoment);
   const showToast = useAppStore((s) => s.showToast);
 
   const [activeFilter, setActiveFilter] = useState<string>('Para ti');
   const [commentTarget, setCommentTarget] = useState<Moment | null>(null);
   const [commentText, setCommentText] = useState('');
 
+  const [createVisible, setCreateVisible] = useState(false);
+  const [postTitle, setPostTitle] = useState('');
+  const [postDescription, setPostDescription] = useState('');
+  const [postRouteId, setPostRouteId] = useState<string>(MOCK_ROUTES[0].id);
+  const [postCategory, setPostCategory] = useState<string>('Paisagem');
+  const [postPhotoKey, setPostPhotoKey] = useState<MockImageKey>('passadicos');
+  const [postPhotoUri, setPostPhotoUri] = useState<string | undefined>(undefined);
+  const [postTitleError, setPostTitleError] = useState('');
+  const [postSubmitError, setPostSubmitError] = useState('');
+  const [postSubmitting, setPostSubmitting] = useState(false);
+
   const publicMoments = useMemo(
     () => moments.filter((m) => m.visibility !== 'private'),
     [moments]
   );
+
+  const featuredRoutes = useMemo(() => {
+    return MOCK_ROUTES.map((route) => ({
+      route,
+      momentsCount: publicMoments.filter((m) => m.routeId === route.id).length,
+    }));
+  }, [publicMoments]);
 
   const filteredMoments = useMemo(() => {
     if (activeFilter === 'Para ti') return publicMoments;
@@ -82,7 +131,105 @@ export default function NovidadesScreen() {
     setCommentText('');
   };
 
+  const handlePickPostPhoto = async () => {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        showToast('Escolhe uma das fotografias de Aveiro abaixo');
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.7,
+      });
+      if (!res.canceled && res.assets[0]?.uri) {
+        setPostPhotoUri(res.assets[0].uri);
+      }
+    } catch {
+      showToast('Escolhe uma das fotografias de Aveiro abaixo');
+    }
+  };
+
+  const handlePublishPost = async () => {
+    const cleanTitle = postTitle.trim();
+    if (!cleanTitle) {
+      setPostTitleError('Dá um título curto à tua publicação.');
+      return;
+    }
+
+    const selectedRoute = MOCK_ROUTES.find((r) => r.id === postRouteId) ?? MOCK_ROUTES[0];
+    const coords = lineToLatLngs(selectedRoute.geometry);
+    const midpoint = interpolatePointAlongLine(coords, 0.5) ?? {
+      latitude: 40.6694,
+      longitude: -8.6363,
+    };
+    const imageUri = postPhotoUri ?? MOCK_IMAGES[postPhotoKey];
+
+    setPostTitleError('');
+    setPostSubmitError('');
+    setPostSubmitting(true);
+
+    try {
+      const thumbnailUri =
+        typeof imageUri === 'string' ? await generateMapThumbnail(imageUri) : undefined;
+
+      const created = await momentsService.createMoment(
+        {
+          title: cleanTitle,
+          description:
+            postDescription.trim() ||
+            `Partilhado na comunidade junto a ${selectedRoute.title}.`,
+          imageUri,
+          thumbnailUri,
+          mediaType: 'photo',
+          authorId: currentUser?.id ?? 'user-joao',
+          authorName: currentUser?.name ?? 'João Martins',
+          authorHandle: currentUser?.handle ?? '@joaomartins',
+          routeId: selectedRoute.id,
+          routeName: selectedRoute.title,
+          locationName: selectedRoute.title,
+          geometry: fromLatLng(midpoint),
+          category: postCategory,
+          visibility: 'public',
+        },
+        demoFlags
+      );
+
+      addMoment(created);
+      showToast('Publicação adicionada ao feed');
+
+      if (activeFilter !== 'Para ti') {
+        const matchesBarra =
+          activeFilter === 'Perto da Barra' &&
+          (created.routeId === 'route-costa-nova' ||
+            created.routeId === 'route-ciclovia-aveiro-barra' ||
+            created.locationName.toLowerCase().includes('barra') ||
+            created.locationName.toLowerCase().includes('costa nova'));
+        if (!matchesBarra && created.category !== activeFilter) {
+          setActiveFilter('Para ti');
+        }
+      }
+
+      setPostTitle('');
+      setPostDescription('');
+      setPostRouteId(MOCK_ROUTES[0].id);
+      setPostCategory('Paisagem');
+      setPostPhotoKey('passadicos');
+      setPostPhotoUri(undefined);
+      setCreateVisible(false);
+    } catch (err) {
+      if (err instanceof NetworkError) {
+        setPostSubmitError('Sem ligação simulada. Verifica as opções QA e tenta novamente.');
+      } else {
+        setPostSubmitError('Ocorreu um erro ao publicar. Tenta novamente.');
+      }
+    } finally {
+      setPostSubmitting(false);
+    }
+  };
+
   const activeComments = commentTarget ? commentsByMomentId[commentTarget.id] ?? [] : [];
+  const postPreviewSource = postPhotoUri ? { uri: postPhotoUri } : MOCK_IMAGES[postPhotoKey];
 
   return (
     <View style={styles.screen}>
@@ -95,56 +242,65 @@ export default function NovidadesScreen() {
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={
           <View style={styles.headerSections}>
-            <Text style={styles.sectionTitle}>Momentos da comunidade</Text>
+            <Text style={styles.sectionTitle}>Percursos em destaque</Text>
             <Text style={styles.sectionSubtitle}>
-              Descobre o que outros viram pelo caminho.
+              Explora os trilhos e locais mais ativos de Aveiro.
             </Text>
 
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.storyStrip}>
-              {publicMoments.slice(0, 6).map((item) => {
-                const initials = item.authorName
-                  .split(' ')
-                  .slice(0, 2)
-                  .map((p) => p[0])
-                  .join('')
-                  .toUpperCase();
-                return (
-                  <Pressable
-                    key={`story-${item.id}`}
-                    onPress={() =>
-                      router.push({
-                        pathname: '/moment/[id]',
-                        params: { id: item.id, mode: 'story' },
-                      })
-                    }
-                    style={styles.storyCard}>
-                    <Image
-                      source={typeof item.imageUri === 'number' ? item.imageUri : { uri: item.imageUri }}
-                      style={styles.storyImage}
-                      contentFit="cover"
-                    />
-                    <View style={styles.storyBadge}>
-                      <Text style={styles.storyBadgeText}>{initials}</Text>
-                    </View>
-                    <View style={styles.storyOverlay}>
-                      <Text style={styles.storyLoc} numberOfLines={1}>
-                        {item.locationName}
-                      </Text>
-                      <Text style={styles.storyTime}>{formatRelativeTime(item.createdAt)}</Text>
-                    </View>
-                  </Pressable>
-                );
-              })}
+              contentContainerStyle={styles.featuredStrip}>
+              {featuredRoutes.map(({ route, momentsCount }) => (
+                <Pressable
+                  key={`featured-${route.id}`}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/route/[id]',
+                      params: { id: route.id },
+                    })
+                  }
+                  style={styles.featuredCard}>
+                  <Image
+                    source={MOCK_IMAGES[route.coverKey as MockImageKey] ?? MOCK_IMAGES.passadicos}
+                    style={styles.featuredImage}
+                    contentFit="cover"
+                  />
+                  <View style={styles.featuredBadge}>
+                    <Text style={styles.featuredBadgeText}>
+                      {route.distanceKm.toFixed(1).replace('.', ',')} km · {route.difficulty}
+                    </Text>
+                  </View>
+                  <View style={styles.featuredOverlay}>
+                    <Text style={styles.featuredTitle} numberOfLines={2}>
+                      {route.title}
+                    </Text>
+                    <Text style={styles.featuredMeta} numberOfLines={1}>
+                      {route.area} · {momentsCount}{' '}
+                      {momentsCount === 1 ? 'momento' : 'momentos'}
+                    </Text>
+                  </View>
+                </Pressable>
+              ))}
             </ScrollView>
 
             <View style={styles.aroundHeader}>
               <View style={styles.aroundTexts}>
                 <Text style={styles.sectionTitle}>À tua volta</Text>
-                <Text style={styles.sectionSubtitle}>Percursos e histórias da comunidade.</Text>
+                <Text style={styles.sectionSubtitle}>Publicações recentes da comunidade.</Text>
               </View>
+              <Pressable
+                onPress={() => {
+                  setPostTitleError('');
+                  setPostSubmitError('');
+                  setCreateVisible(true);
+                }}
+                style={styles.publishBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Criar nova publicação">
+                <Plus size={15} color={COLORS.surface} />
+                <Text style={styles.publishBtnText}>Publicar</Text>
+              </Pressable>
             </View>
 
             <ScrollView
@@ -181,10 +337,114 @@ export default function NovidadesScreen() {
         ListEmptyComponent={
           <EmptyState
             title="Ainda não há momentos neste filtro"
-            subtitle="Experimenta outro filtro ou explora os percursos no mapa."
+            subtitle="Experimenta outro filtro ou cria a primeira publicação acima."
           />
         }
       />
+
+      {/* New Post Modal (Demo) */}
+      <ModalDialog
+        visible={createVisible}
+        title="Nova publicação"
+        onClose={() => {
+          if (!postSubmitting) {
+            setCreateVisible(false);
+            setPostTitleError('');
+            setPostSubmitError('');
+          }
+        }}>
+        <Text style={styles.modalSubtitle}>
+          Partilha um momento diretamente no feed da comunidade (modo demonstração).
+        </Text>
+
+        <View style={styles.photoPreviewWrap}>
+          <Image source={postPreviewSource} style={styles.photoPreview} contentFit="cover" />
+        </View>
+
+        <Button
+          label="Escolher foto da galeria"
+          variant="outline"
+          size="sm"
+          icon={<ImageIcon size={15} color={COLORS.primary} />}
+          onPress={handlePickPostPhoto}
+        />
+
+        <View style={styles.presetGrid}>
+          {POST_PHOTO_OPTIONS.map((opt) => {
+            const selected = !postPhotoUri && postPhotoKey === opt.key;
+            return (
+              <Pressable
+                key={opt.key}
+                onPress={() => {
+                  setPostPhotoUri(undefined);
+                  setPostPhotoKey(opt.key);
+                }}
+                style={[styles.presetThumbWrap, selected && styles.presetThumbActive]}>
+                <Image
+                  source={MOCK_IMAGES[opt.key]}
+                  style={styles.presetThumb}
+                  contentFit="cover"
+                />
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <TextInputField
+          label="Título"
+          placeholder="Ex.: Luz dourada junto à ria"
+          value={postTitle}
+          onChangeText={(text) => {
+            setPostTitle(text);
+            if (postTitleError) setPostTitleError('');
+          }}
+          error={postTitleError}
+        />
+
+        <TextInputField
+          label="Descrição (opcional)"
+          placeholder="Conta o que encontraste pelo caminho..."
+          value={postDescription}
+          onChangeText={setPostDescription}
+          multiline
+        />
+
+        <View style={styles.fieldGroup}>
+          <Text style={styles.fieldLabel}>Percurso associado</Text>
+          <View style={styles.chipsWrap}>
+            {MOCK_ROUTES.map((route) => (
+              <Chip
+                key={route.id}
+                label={route.title}
+                active={postRouteId === route.id}
+                onPress={() => setPostRouteId(route.id)}
+              />
+            ))}
+          </View>
+        </View>
+
+        <View style={styles.fieldGroup}>
+          <Text style={styles.fieldLabel}>Categoria</Text>
+          <View style={styles.chipsWrap}>
+            {POST_CATEGORIES.map((cat) => (
+              <Chip
+                key={cat}
+                label={cat}
+                active={postCategory === cat}
+                onPress={() => setPostCategory(cat)}
+              />
+            ))}
+          </View>
+        </View>
+
+        {postSubmitError ? <Text style={styles.submitError}>{postSubmitError}</Text> : null}
+
+        <Button
+          label={postSubmitting ? 'A publicar...' : 'Publicar no feed'}
+          disabled={postSubmitting}
+          onPress={handlePublishPost}
+        />
+      </ModalDialog>
 
       <ModalDialog
         visible={Boolean(commentTarget)}
@@ -249,53 +509,53 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     marginTop: 2,
   },
-  storyStrip: {
+  featuredStrip: {
     paddingTop: SPACING.sm,
     gap: 10,
   },
-  storyCard: {
-    width: 146,
-    height: 192,
+  featuredCard: {
+    width: 168,
+    height: 196,
     borderRadius: RADIUS.lg,
     borderCurve: 'continuous',
     overflow: 'hidden',
     backgroundColor: COLORS.tintGreen,
     position: 'relative',
   },
-  storyImage: {
+  featuredImage: {
     width: '100%',
     height: '100%',
   },
-  storyBadge: {
+  featuredBadge: {
     position: 'absolute',
     top: 10,
     left: 10,
-    width: 30,
-    height: 30,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.lightGreen,
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: RADIUS.sm,
   },
-  storyBadgeText: {
+  featuredBadgeText: {
     fontFamily: FONTS.heading,
-    fontSize: 11,
-    color: COLORS.text,
+    fontSize: 10,
+    color: COLORS.primary,
   },
-  storyOverlay: {
+  featuredOverlay: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
     padding: 10,
-    backgroundColor: 'rgba(13, 89, 49, 0.78)',
+    backgroundColor: 'rgba(13, 89, 49, 0.84)',
+    gap: 2,
   },
-  storyLoc: {
-    fontFamily: FONTS.subheading,
-    fontSize: 12,
+  featuredTitle: {
+    fontFamily: FONTS.heading,
+    fontSize: 13,
+    lineHeight: 17,
     color: COLORS.surface,
   },
-  storyTime: {
+  featuredMeta: {
     fontFamily: FONTS.regular,
     fontSize: 11,
     color: COLORS.tintGreen,
@@ -305,9 +565,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 10,
   },
   aroundTexts: {
     flex: 1,
+  },
+  publishBtn: {
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.primary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  publishBtnText: {
+    fontFamily: FONTS.heading,
+    fontSize: 12,
+    color: COLORS.surface,
   },
   filterStrip: {
     paddingTop: SPACING.sm,
@@ -317,6 +592,40 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.subheading,
     fontSize: 13,
     color: COLORS.textMuted,
+  },
+  photoPreviewWrap: {
+    height: 150,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    overflow: 'hidden',
+    backgroundColor: COLORS.tintGreen,
+  },
+  photoPreview: { width: '100%', height: '100%' },
+  presetGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  presetThumbWrap: {
+    width: '18.5%',
+    height: 44,
+    borderRadius: RADIUS.sm,
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  presetThumbActive: {
+    borderColor: COLORS.primary,
+  },
+  presetThumb: { width: '100%', height: '100%' },
+  fieldGroup: { gap: 6 },
+  fieldLabel: { fontFamily: FONTS.subheading, fontSize: 13, color: COLORS.text },
+  chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  submitError: {
+    fontFamily: FONTS.subheading,
+    fontSize: 12,
+    color: COLORS.danger,
   },
   commentsList: {
     gap: 8,
