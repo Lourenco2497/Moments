@@ -25,6 +25,7 @@ export function MomentsMap({
   focusBoundsCoords = null,
   showRoutes = true,
   showPois = true,
+  showRouteMarkers = false,
   interactiveControls = true,
   height,
   onSelectRoute,
@@ -58,6 +59,7 @@ export function MomentsMap({
       focusBoundsCoords,
       showRoutes,
       showPois,
+      showRouteMarkers,
     }),
     [
       routes,
@@ -72,12 +74,16 @@ export function MomentsMap({
       focusBoundsCoords,
       showRoutes,
       showPois,
+      showRouteMarkers,
     ]
   );
 
   useEffect(() => {
     if (!ready) return;
-    const js = `window.__momentsMap && window.__momentsMap.setState(${JSON.stringify(payload)}); true;`;
+    const serialized = JSON.stringify(payload)
+      .replace(/\u2028/g, '\\u2028')
+      .replace(/\u2029/g, '\\u2029');
+    const js = `try { window.__momentsMap && window.__momentsMap.setState(${serialized}); } catch (e) {} true;`;
     webRef.current?.injectJavaScript(js);
   }, [ready, payload]);
 
@@ -138,6 +144,11 @@ export function MomentsMap({
         javaScriptEnabled
         domStorageEnabled
         scrollEnabled={false}
+        nestedScrollEnabled
+        onContentProcessDidTerminate={() => {
+          setReady(false);
+          setReloadNonce((n) => n + 1);
+        }}
         style={styles.webview}
       />
 

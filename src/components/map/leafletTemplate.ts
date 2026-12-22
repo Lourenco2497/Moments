@@ -103,6 +103,34 @@ export function buildLeafletHtml(): string {
       background: #0D5931; border: 3px solid #FFFFFF;
       box-shadow: 0 0 0 7px rgba(137, 184, 90, 0.45);
     }
+    .route-pin {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 9px;
+      border-radius: 9999px;
+      background: #FFFFFF;
+      border: 2px solid #0D5931;
+      color: #0D5931;
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 11px;
+      font-weight: 800;
+      white-space: nowrap;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.28);
+      transform: translate(-50%, -50%);
+      cursor: pointer;
+    }
+    .route-pin.selected {
+      background: #0D5931;
+      border-color: #FFFFFF;
+      color: #FFFFFF;
+      box-shadow: 0 0 0 5px rgba(13, 89, 49, 0.28), 0 4px 12px rgba(0,0,0,0.34);
+    }
+    .route-pin svg {
+      width: 12px;
+      height: 12px;
+      flex-shrink: 0;
+    }
     .pick-pin {
       width: 22px; height: 22px; border-radius: 9999px;
       background: #FFAF42; border: 3px solid #0D5931;
@@ -165,11 +193,37 @@ export function buildLeafletHtml(): string {
       var poisGroup = L.layerGroup().addTo(map);
       var momentsGroup = L.layerGroup().addTo(map);
       var userGroup = L.layerGroup().addTo(map);
+      var userMarker = null;
       var lastState = null;
+
+      function findClosestRouteId(containerPoint, maxDistPx) {
+        if (!lastState || lastState.showRoutes === false || !lastState.routes) return null;
+        var bestId = null;
+        var bestDist = maxDistPx;
+        for (var i = 0; i < lastState.routes.length; i++) {
+          var route = lastState.routes[i];
+          if (!route.coords || route.coords.length < 2) continue;
+          for (var j = 0; j < route.coords.length - 1; j++) {
+            var p1 = map.latLngToContainerPoint([route.coords[j].latitude, route.coords[j].longitude]);
+            var p2 = map.latLngToContainerPoint([route.coords[j + 1].latitude, route.coords[j + 1].longitude]);
+            var d = L.LineUtil.pointToSegmentDistance(containerPoint, p1, p2);
+            if (d <= bestDist) {
+              bestDist = d;
+              bestId = route.id;
+            }
+          }
+        }
+        return bestId;
+      }
 
       map.on('click', function (e) {
         if (lastState && lastState.pickMode) {
           post('pickCoord', { latitude: e.latlng.lat, longitude: e.latlng.lng });
+          return;
+        }
+        var closestRouteId = findClosestRouteId(e.containerPoint, 28);
+        if (closestRouteId) {
+          post('selectRoute', { id: closestRouteId });
         } else {
           post('mapTap', {});
         }
@@ -240,6 +294,7 @@ export function buildLeafletHtml(): string {
           }
         },
         setState: function (state) {
+          try {
           var prev = lastState;
           lastState = state;
           routesGroup.clearLayers();
@@ -252,6 +307,14 @@ export function buildLeafletHtml(): string {
               if (!route.coords || route.coords.length < 2) return;
               var latlngs = route.coords.map(function (c) { return [c.latitude, c.longitude]; });
               var isSelected = state.selectedRouteId === route.id;
+              var hitArea = L.polyline(latlngs, {
+                color: '#0D5931',
+                weight: 36,
+                opacity: 0.001,
+                lineCap: 'round',
+                lineJoin: 'round',
+                interactive: true,
+              });
               var casing = L.polyline(latlngs, {
                 color: '#FFFFFF',
                 weight: isSelected ? 9 : 6,
@@ -262,18 +325,36 @@ export function buildLeafletHtml(): string {
                 weight: isSelected ? 5 : 3.5,
                 opacity: isSelected ? 1 : 0.85,
               });
-              line.on('click', function (ev) {
+              var onRouteClick = function (ev) {
                 L.DomEvent.stopPropagation(ev);
                 post('selectRoute', { id: route.id });
-              });
-              casing.on('click', function (ev) {
-                L.DomEvent.stopPropagation(ev);
-                post('selectRoute', { id: route.id });
-              });
+              };
+              hitArea.on('click', onRouteClick);
+              line.on('click', onRouteClick);
+              casing.on('click', onRouteClick);
+              hitArea.addTo(routesGroup);
               casing.addTo(routesGroup);
               line.addTo(routesGroup);
               if (isSelected) {
                 line.bringToFront();
+              }
+              if (state.showRouteMarkers) {
+                var mid = route.coords[Math.floor(route.coords.length / 2)];
+                var shortTitle = route.title && route.title.length > 18 ? route.title.slice(0, 17) + '…' : (route.title || '');
+                var pinLabel = escAttr(route.distanceLabel || shortTitle);
+                var routeIconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/></svg>';
+                var rIcon = L.divIcon({
+                  className: '',
+                  html: '<div class="route-pin ' + (isSelected ? 'selected' : '') + '">' + routeIconSvg + '<span>' + pinLabel + '</span></div>',
+                  iconSize: [0, 0],
+                  iconAnchor: [0, 0],
+                });
+                var rMarker = L.marker([mid.latitude, mid.longitude], {
+                  icon: rIcon,
+                  zIndexOffset: isSelected ? 500 : 100,
+                });
+                rMarker.on('click', onRouteClick);
+                rMarker.addTo(routesGroup);
               }
             });
           }
@@ -318,13 +399,21 @@ export function buildLeafletHtml(): string {
           }
 
           if (state.userCoord) {
-            var uIcon = L.divIcon({
-              className: '',
-              html: '<div class="user-puck"></div>',
-              iconSize: [18, 18],
-              iconAnchor: [9, 9],
-            });
-            L.marker([state.userCoord.latitude, state.userCoord.longitude], { icon: uIcon }).addTo(userGroup);
+            var uLatLng = [state.userCoord.latitude, state.userCoord.longitude];
+            if (userMarker) {
+              userMarker.setLatLng(uLatLng);
+            } else {
+              var uIcon = L.divIcon({
+                className: '',
+                html: '<div class="user-puck"></div>',
+                iconSize: [18, 18],
+                iconAnchor: [9, 9],
+              });
+              userMarker = L.marker(uLatLng, { icon: uIcon, zIndexOffset: 900 }).addTo(map);
+            }
+          } else if (userMarker) {
+            map.removeLayer(userMarker);
+            userMarker = null;
           }
 
           if (state.pickedCoord) {
@@ -348,9 +437,14 @@ export function buildLeafletHtml(): string {
             if (state.focusBoundsCoords && state.focusBoundsCoords.length > 0) {
               fitCoords(state.focusBoundsCoords);
             } else if (state.focusCoord) {
-              map.setView([state.focusCoord.latitude, state.focusCoord.longitude], 15, { animate: true });
+              if (prev && prev.focusCoord && !state.focusBoundsCoords) {
+                map.panTo([state.focusCoord.latitude, state.focusCoord.longitude], { animate: true, duration: 0.6 });
+              } else {
+                map.setView([state.focusCoord.latitude, state.focusCoord.longitude], 15, { animate: true });
+              }
             }
           }
+          } catch (e) {}
         }
       };
 

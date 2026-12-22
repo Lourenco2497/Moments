@@ -114,6 +114,10 @@ export interface CommunityGroup {
   id: string;
   name: string;
   topic: string;
+  subtitle?: string;
+  iconKey?: 'bike' | 'bird' | 'trail' | 'users';
+  filterCategory?: string;
+  isUserCreated?: boolean;
   membersCount: number;
   description: string;
   routeId?: string;
@@ -125,7 +129,13 @@ export interface CommunityEvent {
   dateLabel: string;
   place: string;
   organizer: string;
+  organizerRole?: string;
+  organizerInitials?: string;
   participantsCount: number;
+  attendeeUnit?: string;
+  badgeLabel?: string;
+  coverKey?: string;
+  distanceNote?: string;
   category: string;
   routeId?: string;
 }

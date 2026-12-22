@@ -52,6 +52,43 @@ export function haversineKm(a: LatLng, b: LatLng): number {
   return 2 * r * Math.asin(Math.sqrt(h));
 }
 
+export function interpolatePointAlongLine(coords: LatLng[], progress: number): LatLng | undefined {
+  if (coords.length === 0) return undefined;
+  if (coords.length === 1) return coords[0];
+
+  const clamped = Math.max(0, Math.min(1, progress));
+  if (clamped === 0) return coords[0];
+  if (clamped === 1) return coords[coords.length - 1];
+
+  const segmentLengths: number[] = [];
+  let totalLength = 0;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const len = haversineKm(coords[i], coords[i + 1]);
+    segmentLengths.push(len);
+    totalLength += len;
+  }
+
+  if (totalLength === 0) return coords[0];
+
+  const targetDist = clamped * totalLength;
+  let traversed = 0;
+  for (let i = 0; i < segmentLengths.length; i++) {
+    const segLen = segmentLengths[i];
+    if (traversed + segLen >= targetDist || i === segmentLengths.length - 1) {
+      const ratio = segLen > 0 ? Math.max(0, Math.min(1, (targetDist - traversed) / segLen)) : 0;
+      const start = coords[i];
+      const end = coords[i + 1];
+      return {
+        latitude: start.latitude + (end.latitude - start.latitude) * ratio,
+        longitude: start.longitude + (end.longitude - start.longitude) * ratio,
+      };
+    }
+    traversed += segLen;
+  }
+
+  return coords[coords.length - 1];
+}
+
 export function routeBounds(coords: LatLng[]) {
   if (coords.length === 0) {
     return {

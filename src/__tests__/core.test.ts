@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import Module from 'node:module';
 import test from 'node:test';
-import { fromLatLng, haversineKm, lineToLatLngs, toLatLng } from '../types/geo';
+import { fromLatLng, haversineKm, interpolatePointAlongLine, lineToLatLngs, toLatLng } from '../types/geo';
 
 // Permite que o runner Node ignore assets binários (require('...jpg/png')) usados pelo Metro bundler
 const nodeRequire = Module.createRequire(import.meta.url);
@@ -364,4 +364,89 @@ test('evaluatePasswordStrength classifies empty, weak, medium, and strong passwo
   assert.equal(evaluatePasswordStrength('aveiro27').score, 2);
   assert.equal(evaluatePasswordStrength('MomentsAveiro2027').score, 3);
   assert.equal(evaluatePasswordStrength('caminhadanaria').score, 3);
+});
+
+test('interpolatePointAlongLine smoothly interpolates endpoints, midpoints, clamps, and short routes', () => {
+  assert.equal(interpolatePointAlongLine([], 0.5), undefined);
+
+  const single = [{ latitude: 40.64, longitude: -8.65 }];
+  assert.deepEqual(interpolatePointAlongLine(single, 0.5), single[0]);
+
+  const segment = [
+    { latitude: 40.64, longitude: -8.66 },
+    { latitude: 40.65, longitude: -8.66 },
+  ];
+  assert.deepEqual(interpolatePointAlongLine(segment, -0.5), segment[0]);
+  assert.deepEqual(interpolatePointAlongLine(segment, 0), segment[0]);
+  assert.deepEqual(interpolatePointAlongLine(segment, 1), segment[1]);
+  assert.deepEqual(interpolatePointAlongLine(segment, 1.5), segment[1]);
+
+  const mid = interpolatePointAlongLine(segment, 0.5);
+  assert.ok(mid);
+  assert.ok(Math.abs(mid.latitude - 40.645) < 1e-4);
+  assert.ok(Math.abs(mid.longitude - -8.66) < 1e-6);
+
+  // Short route (9-13 vertices) keeps moving smoothly even when distance progress advances past trackIndex
+  const shortRouteCoords = lineToLatLngs(MOCK_ROUTES[1].geometry);
+  assert.ok(shortRouteCoords.length >= 9 && shortRouteCoords.length <= 13);
+  const p1 = interpolatePointAlongLine(shortRouteCoords, 0.25);
+  const p2 = interpolatePointAlongLine(shortRouteCoords, 0.27);
+  assert.ok(p1 && p2);
+  assert.ok(p1.latitude !== p2.latitude || p1.longitude !== p2.longitude);
+});
+
+test('Walk simulation resumes cleanly after pausing and publishing a moment', () => {
+  useAppStore.getState().resetDemo();
+  useAppStore.getState().startWalk('route-costa-nova', 'Passeio na Costa Nova', 7.6);
+  useAppStore.getState().tickWalk();
+
+  const beforePause = useAppStore.getState().activeWalk;
+  assert.ok(beforePause);
+  const distBeforePause = beforePause.distanceDoneKm;
+  const elapsedBeforePause = beforePause.elapsedSeconds;
+
+  useAppStore.getState().togglePauseWalk();
+  assert.equal(useAppStore.getState().activeWalk?.status, 'paused');
+
+  useAppStore.getState().addMoment({
+    ...MOCK_MOMENTS[0],
+    id: 'moment-resume-test',
+    createdAt: new Date().toISOString(),
+  });
+
+  useAppStore.getState().resumeWalk();
+  assert.equal(useAppStore.getState().activeWalk?.status, 'active');
+
+  useAppStore.getState().tickWalk();
+  const afterResume = useAppStore.getState().activeWalk;
+  assert.ok(afterResume);
+  assert.equal(afterResume.status, 'active');
+  assert.ok(afterResume.distanceDoneKm > distBeforePause);
+  assert.ok(afterResume.elapsedSeconds > elapsedBeforePause);
+  assert.equal(afterResume.momentsCapturedCount, 1);
+
+  useAppStore.getState().resetDemo();
+});
+
+test('createCommunityGroup adds a test group, joins it, and clears on resetDemo', () => {
+  useAppStore.getState().resetDemo();
+  const initialGroupsCount = useAppStore.getState().customGroups.length;
+
+  const created = useAppStore.getState().createCommunityGroup({
+    name: 'Passeios pela Ria',
+    description: 'Descobrir a região em boa companhia.',
+    topic: 'Ciclismo',
+  });
+
+  assert.ok(created.id.startsWith('grp-custom-'));
+  assert.equal(created.isUserCreated, true);
+  assert.equal(created.membersCount, 1);
+  assert.equal(created.iconKey, 'bike');
+  assert.equal(useAppStore.getState().customGroups.length, initialGroupsCount + 1);
+  assert.equal(useAppStore.getState().customGroups[0].id, created.id);
+  assert.ok(useAppStore.getState().joinedGroupIds.includes(created.id));
+
+  useAppStore.getState().resetDemo();
+  assert.equal(useAppStore.getState().customGroups.length, 0);
+  assert.ok(!useAppStore.getState().joinedGroupIds.includes(created.id));
 });

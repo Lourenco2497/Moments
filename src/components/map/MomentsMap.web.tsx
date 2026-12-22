@@ -20,6 +20,7 @@ export function MomentsMap({
   focusBoundsCoords = null,
   showRoutes = true,
   showPois = true,
+  showRouteMarkers = false,
   interactiveControls = true,
   height,
   onSelectRoute,
@@ -51,6 +52,7 @@ export function MomentsMap({
       focusBoundsCoords,
       showRoutes,
       showPois,
+      showRouteMarkers,
     }),
     [
       routes,
@@ -65,11 +67,15 @@ export function MomentsMap({
       focusBoundsCoords,
       showRoutes,
       showPois,
+      showRouteMarkers,
     ]
   );
 
   useEffect(() => {
     const handler = (event: MessageEvent) => {
+      if (iframeRef.current?.contentWindow && event.source !== iframeRef.current.contentWindow) {
+        return;
+      }
       if (typeof event.data !== 'string') return;
       try {
         const msg = JSON.parse(event.data) as {

@@ -1,9 +1,9 @@
 import { Image } from 'expo-image';
 import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Bookmark, Clock, Compass, Play, Route, Share2, Sparkles } from 'lucide-react-native';
+import { Bookmark, Clock, Compass, Maximize2, Play, Route, Share2, Sparkles, X } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MomentsMap } from '@/components/map/MomentsMap';
 import { resolveMapImageUri } from '@/components/map/resolveImageUri';
@@ -28,6 +28,8 @@ export default function RouteDetailScreen() {
   const [route, setRoute] = useState<TrailRoute | null>(null);
   const [categoryFilter, setCategoryFilter] = useState('Todas as fotos');
   const [clusterMoments, setClusterMoments] = useState<Moment[]>([]);
+  const [isMapInteracting, setIsMapInteracting] = useState(false);
+  const [mapExpanded, setMapExpanded] = useState(false);
 
   const moments = useAppStore((s) => s.moments);
   const savedRouteIds = useAppStore((s) => s.savedRouteIds);
@@ -52,6 +54,22 @@ export default function RouteDetailScreen() {
   useBackfillMomentThumbnails(routeMoments);
 
   const coords = useMemo(() => (route ? lineToLatLngs(route.geometry) : []), [route]);
+
+  const mapRoutes = useMemo(
+    () => (route ? [{ id: route.id, title: route.title, coords }] : []),
+    [route, coords]
+  );
+
+  const mapMoments = useMemo(
+    () =>
+      routeMoments.map((m) => ({
+        id: m.id,
+        title: m.title,
+        coord: toLatLng(m.geometry),
+        imageUrl: resolveMapImageUri(m.imageUri, m.thumbnailUri),
+      })),
+    [routeMoments]
+  );
 
   if (!route) {
     return (
@@ -88,7 +106,10 @@ export default function RouteDetailScreen() {
     <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
       <AppHeader variant="back" title="Detalhe do percurso" />
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        scrollEnabled={!isMapInteracting}
+        showsVerticalScrollIndicator={false}>
         <View style={styles.areaRow}>
           <Compass size={14} color={COLORS.primary} />
           <Text style={styles.areaText}>{route.area}</Text>
@@ -113,32 +134,41 @@ export default function RouteDetailScreen() {
         </View>
 
         <View style={styles.mapCard}>
-          <MomentsMap
-            height={250}
-            routes={[{ id: route.id, title: route.title, coords }]}
-            moments={routeMoments.map((m) => ({
-              id: m.id,
-              title: m.title,
-              coord: toLatLng(m.geometry),
-              imageUrl: resolveMapImageUri(m.imageUri, m.thumbnailUri),
-            }))}
-            selectedRouteId={route.id}
-            focusBoundsCoords={coords}
-            showPois={false}
-            interactiveControls={false}
-            onSelectMomentCluster={(ids) => {
-              if (ids.length === 1) {
-                router.push({ pathname: '/moment/[id]', params: { id: ids[0] } });
-                return;
-              }
-              const matched = ids
-                .map((mId) => routeMoments.find((m) => m.id === mId))
-                .filter((m): m is Moment => Boolean(m));
-              setClusterMoments(matched);
-            }}
-          />
+          <View
+            onTouchStart={() => setIsMapInteracting(true)}
+            onTouchEnd={() => setIsMapInteracting(false)}
+            onTouchCancel={() => setIsMapInteracting(false)}>
+            <MomentsMap
+              height={280}
+              routes={mapRoutes}
+              moments={mapMoments}
+              selectedRouteId={route.id}
+              focusBoundsCoords={coords}
+              showPois={false}
+              interactiveControls={true}
+              onSelectMomentCluster={(ids) => {
+                if (ids.length === 1) {
+                  router.push({ pathname: '/moment/[id]', params: { id: ids[0] } });
+                  return;
+                }
+                const matched = ids
+                  .map((mId) => routeMoments.find((m) => m.id === mId))
+                  .filter((m): m is Moment => Boolean(m));
+                setClusterMoments(matched);
+              }}
+            />
+          </View>
           <View style={styles.mapFooter}>
-            <Text style={styles.surfaceText}>Piso: {route.surface}</Text>
+            <Text style={styles.surfaceText} numberOfLines={2}>
+              Piso: {route.surface}
+            </Text>
+            <Pressable
+              onPress={() => setMapExpanded(true)}
+              style={styles.expandMapBtn}
+              accessibilityLabel="Expandir mapa">
+              <Maximize2 size={14} color={COLORS.primary} />
+              <Text style={styles.expandMapText}>Expandir mapa</Text>
+            </Pressable>
           </View>
         </View>
 
@@ -225,6 +255,47 @@ export default function RouteDetailScreen() {
         </Pressable>
       </View>
 
+      <Modal
+        visible={mapExpanded}
+        animationType="slide"
+        onRequestClose={() => setMapExpanded(false)}>
+        <SafeAreaView style={styles.fullscreenMapScreen} edges={['top', 'bottom']}>
+          <View style={styles.fullscreenHeader}>
+            <Text style={styles.fullscreenTitle} numberOfLines={1}>
+              {route.title}
+            </Text>
+            <Pressable
+              onPress={() => setMapExpanded(false)}
+              style={styles.fullscreenCloseBtn}
+              accessibilityLabel="Fechar mapa expandido">
+              <X size={20} color={COLORS.primary} />
+            </Pressable>
+          </View>
+          <View style={styles.fullscreenMapBody}>
+            <MomentsMap
+              routes={mapRoutes}
+              moments={mapMoments}
+              selectedRouteId={route.id}
+              focusBoundsCoords={coords}
+              showPois={false}
+              interactiveControls={true}
+              onSelectMomentCluster={(ids) => {
+                if (ids.length === 1) {
+                  setMapExpanded(false);
+                  router.push({ pathname: '/moment/[id]', params: { id: ids[0] } });
+                  return;
+                }
+                const matched = ids
+                  .map((mId) => routeMoments.find((m) => m.id === mId))
+                  .filter((m): m is Moment => Boolean(m));
+                setMapExpanded(false);
+                setClusterMoments(matched);
+              }}
+            />
+          </View>
+        </SafeAreaView>
+      </Modal>
+
       <ModalDialog
         visible={clusterMoments.length > 0}
         title={`${clusterMoments.length} momentos neste local`}
@@ -302,8 +373,48 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     overflow: 'hidden',
   },
-  mapFooter: { padding: 12, backgroundColor: COLORS.surface },
-  surfaceText: { fontFamily: FONTS.subheading, fontSize: 12, color: COLORS.textMuted },
+  mapFooter: {
+    padding: 12,
+    backgroundColor: COLORS.surface,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  surfaceText: { fontFamily: FONTS.subheading, fontSize: 12, color: COLORS.textMuted, flex: 1 },
+  expandMapBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.tintSoft,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  expandMapText: { fontFamily: FONTS.heading, fontSize: 12, color: COLORS.primary },
+  fullscreenMapScreen: { flex: 1, backgroundColor: COLORS.background },
+  fullscreenHeader: {
+    height: 58,
+    paddingHorizontal: SPACING.md,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderSubtle,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  fullscreenTitle: { fontFamily: FONTS.heading, fontSize: 17, color: COLORS.primary, flex: 1 },
+  fullscreenCloseBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.tintSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fullscreenMapBody: { flex: 1 },
   sectionCard: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.lg,

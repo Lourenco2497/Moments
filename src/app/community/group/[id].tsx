@@ -14,16 +14,25 @@ import { CommunityGroup } from '@/types/models';
 export default function GroupDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const [group, setGroup] = useState<CommunityGroup | null>(null);
+  const [fetchedGroup, setFetchedGroup] = useState<CommunityGroup | null>(null);
 
+  const customGroups = useAppStore((s) => s.customGroups);
   const joinedGroupIds = useAppStore((s) => s.joinedGroupIds);
   const toggleJoinGroup = useAppStore((s) => s.toggleJoinGroup);
 
+  const customMatch = id ? customGroups.find((g) => g.id === id) ?? null : null;
+  const group = customMatch ?? (fetchedGroup?.id === id ? fetchedGroup : null);
+
   useEffect(() => {
-    if (id) {
-      communityService.getGroupById(id).then((found) => setGroup(found ?? null));
-    }
-  }, [id]);
+    if (!id || customMatch) return;
+    let cancelled = false;
+    communityService.getGroupById(id).then((found) => {
+      if (!cancelled) setFetchedGroup(found ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, customMatch]);
 
   if (!group) {
     return (
@@ -40,6 +49,11 @@ export default function GroupDetailScreen() {
   }
 
   const joined = joinedGroupIds.includes(group.id);
+  const membersDisplay = group.isUserCreated
+    ? joined
+      ? group.membersCount
+      : Math.max(0, group.membersCount - 1)
+    : group.membersCount + (joined ? 1 : 0);
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
@@ -49,7 +63,7 @@ export default function GroupDetailScreen() {
         <View style={styles.pill}>
           <Users size={14} color={COLORS.primary} />
           <Text style={styles.pillText}>
-            {group.topic} · {group.membersCount + (joined ? 1 : 0)} membros
+            {group.topic} · {membersDisplay} {membersDisplay === 1 ? 'membro' : 'membros'}
           </Text>
         </View>
 

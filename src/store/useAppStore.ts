@@ -10,6 +10,7 @@ import {
 } from '@/mocks/data';
 import {
   AppNotification,
+  CommunityGroup,
   CompletedWalk,
   DemoFlags,
   Moment,
@@ -59,6 +60,7 @@ export interface AppState {
   activeWalk: WalkSession | null;
   completedWalks: CompletedWalk[];
   joinedGroupIds: string[];
+  customGroups: CommunityGroup[];
   rsvpEventIds: string[];
   joinedChallengeIds: string[];
   notifications: AppNotification[];
@@ -85,9 +87,15 @@ export interface AppState {
   startWalk: (routeId: string, routeTitle: string, distanceTotalKm: number) => void;
   tickWalk: () => void;
   togglePauseWalk: () => void;
+  resumeWalk: () => void;
   finishWalk: () => CompletedWalk | null;
 
   toggleJoinGroup: (groupId: string) => void;
+  createCommunityGroup: (input: {
+    name: string;
+    description: string;
+    topic?: string;
+  }) => CommunityGroup;
   toggleRsvpEvent: (eventId: string) => void;
   toggleJoinChallenge: (challengeId: string) => void;
 
@@ -111,6 +119,7 @@ const initialSeedState = {
   activeWalk: null as WalkSession | null,
   completedWalks: [] as CompletedWalk[],
   joinedGroupIds: ['grp-1'],
+  customGroups: [] as CommunityGroup[],
   rsvpEventIds: [] as string[],
   joinedChallengeIds: ['challenge-pedais'],
   notifications: MOCK_NOTIFICATIONS,
@@ -272,6 +281,18 @@ export const useAppStore = create<AppState>()(
             : state
         ),
 
+      resumeWalk: () =>
+        set((state) =>
+          state.activeWalk && state.activeWalk.status === 'paused'
+            ? {
+                activeWalk: {
+                  ...state.activeWalk,
+                  status: 'active',
+                },
+              }
+            : state
+        ),
+
       finishWalk: () => {
         const walk = get().activeWalk;
         if (!walk) return null;
@@ -311,6 +332,39 @@ export const useAppStore = create<AppState>()(
             toastMessage: joined ? 'Saíste do grupo' : 'Adesão ao grupo confirmada',
           };
         }),
+
+      createCommunityGroup: ({ name, description, topic }) => {
+        const cleanTopic = topic?.trim() || 'Caminhadas';
+        const iconKey: CommunityGroup['iconKey'] =
+          cleanTopic === 'Ciclismo'
+            ? 'bike'
+            : cleanTopic === 'Desafios eco'
+              ? 'bird'
+              : cleanTopic === 'Corrida em trilho'
+                ? 'trail'
+                : 'users';
+        const newGroup: CommunityGroup = {
+          id: `grp-custom-${Date.now()}`,
+          name: name.trim(),
+          topic: cleanTopic,
+          subtitle: description.trim() || 'Grupo de teste criado por ti em Aveiro',
+          description:
+            description.trim() ||
+            'Grupo de teste criado para organizar passeios e encontros na região de Aveiro.',
+          iconKey,
+          filterCategory: cleanTopic,
+          isUserCreated: true,
+          membersCount: 1,
+        };
+        set((state) => ({
+          customGroups: [newGroup, ...state.customGroups],
+          joinedGroupIds: state.joinedGroupIds.includes(newGroup.id)
+            ? state.joinedGroupIds
+            : [newGroup.id, ...state.joinedGroupIds],
+          toastMessage: 'Grupo de teste criado com sucesso',
+        }));
+        return newGroup;
+      },
 
       toggleRsvpEvent: (eventId) =>
         set((state) => {
@@ -399,7 +453,7 @@ export const useAppStore = create<AppState>()(
     }),
     {
       name: 'moments-store-v1',
-      version: 3,
+      version: 4,
       storage: createJSONStorage(() => safeStorage),
       migrate: (persistedState, version) => {
         let next = (persistedState ?? {}) as Partial<AppState>;
@@ -426,6 +480,12 @@ export const useAppStore = create<AppState>()(
             })),
           };
         }
+        if (version < 4) {
+          next = {
+            ...next,
+            customGroups: Array.isArray(next.customGroups) ? next.customGroups : [],
+          };
+        }
         return next;
       },
       partialize: (state) => ({
@@ -437,6 +497,7 @@ export const useAppStore = create<AppState>()(
         activeWalk: state.activeWalk,
         completedWalks: state.completedWalks,
         joinedGroupIds: state.joinedGroupIds,
+        customGroups: state.customGroups,
         rsvpEventIds: state.rsvpEventIds,
         joinedChallengeIds: state.joinedChallengeIds,
         notifications: state.notifications,

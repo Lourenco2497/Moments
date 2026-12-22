@@ -5,6 +5,7 @@ export interface MapRouteItem {
   id: string;
   title: string;
   coords: LatLng[];
+  distanceLabel?: string;
 }
 
 export interface MapPoiItem {
@@ -34,6 +35,7 @@ export interface MomentsMapProps {
   focusBoundsCoords?: LatLng[] | null;
   showRoutes?: boolean;
   showPois?: boolean;
+  showRouteMarkers?: boolean;
   interactiveControls?: boolean;
   height?: number;
   onSelectRoute?: (routeId: string) => void;

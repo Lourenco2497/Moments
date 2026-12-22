@@ -23,6 +23,15 @@ export default function CaptureFeedbackScreen() {
 
   const isPrivate = moment?.visibility === 'private';
 
+  const handleBackToWalk = () => {
+    useAppStore.getState().resumeWalk();
+    try {
+      router.dismissTo('/walk/active');
+    } catch {
+      router.replace('/walk/active');
+    }
+  };
+
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
       <View style={styles.container}>
@@ -82,7 +91,7 @@ export default function CaptureFeedbackScreen() {
           <Button
             label="Voltar ao percurso"
             size="lg"
-            onPress={() => router.replace('/walk/active')}
+            onPress={handleBackToWalk}
           />
         </View>
       </View>

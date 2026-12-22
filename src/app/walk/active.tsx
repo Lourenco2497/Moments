@@ -8,9 +8,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  MapPin,
   Pause,
   Play,
-  X,
 } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -26,7 +26,7 @@ import { MOCK_ROUTES } from '@/mocks/data';
 import { walksService } from '@/services/walksService';
 import { useAppStore } from '@/store/useAppStore';
 import { COLORS, FONTS, RADIUS, SPACING } from '@/theme/tokens';
-import { lineToLatLngs, toLatLng } from '@/types/geo';
+import { interpolatePointAlongLine, lineToLatLngs, toLatLng } from '@/types/geo';
 import { Moment } from '@/types/models';
 
 export default function ActiveWalkScreen() {
@@ -38,12 +38,11 @@ export default function ActiveWalkScreen() {
   const toggleSavePlace = useAppStore((s) => s.toggleSavePlace);
   const finishWalk = useAppStore((s) => s.finishWalk);
 
-  const [popupMoments, setPopupMoments] = useState<Moment[]>([]);
-  const [popupIndex, setPopupIndex] = useState(0);
-  const [detailMoment, setDetailMoment] = useState<Moment | null>(null);
+  const [selectedMoments, setSelectedMoments] = useState<Moment[]>([]);
+  const [selectedIndex, setSelectedIndex] = useState(0);
   const [confirmFinishVisible, setConfirmFinishVisible] = useState(false);
 
-  const popupMoment = popupMoments[popupIndex] ?? null;
+  const detailMoment = selectedMoments[selectedIndex] ?? null;
 
   const route = useMemo(
     () => (activeWalk ? MOCK_ROUTES.find((r) => r.id === activeWalk.routeId) ?? null : null),
@@ -52,10 +51,26 @@ export default function ActiveWalkScreen() {
 
   const coords = useMemo(() => (route ? lineToLatLngs(route.geometry) : []), [route]);
 
+  const mapRoutes = useMemo(
+    () => (route ? [{ id: route.id, title: route.title, coords }] : []),
+    [route, coords]
+  );
+
   const routeMoments = useMemo(() => {
     if (!route) return [];
     return moments.filter((m) => m.routeId === route.id && m.visibility !== 'private');
   }, [moments, route]);
+
+  const mapMoments = useMemo(
+    () =>
+      routeMoments.map((m) => ({
+        id: m.id,
+        title: m.title,
+        coord: toLatLng(m.geometry),
+        imageUrl: resolveMapImageUri(m.imageUri, m.thumbnailUri),
+      })),
+    [routeMoments]
+  );
 
   useBackfillMomentThumbnails(routeMoments);
 
@@ -77,10 +92,11 @@ export default function ActiveWalkScreen() {
   }
 
   const isPaused = activeWalk.status === 'paused';
-  const userCoord =
-    coords.length > 0
-      ? coords[Math.min(activeWalk.trackIndex, coords.length - 1)]
-      : undefined;
+  const walkProgress =
+    activeWalk.distanceTotalKm > 0
+      ? Math.min(1, activeWalk.distanceDoneKm / activeWalk.distanceTotalKm)
+      : 0;
+  const userCoord = interpolatePointAlongLine(coords, walkProgress);
 
   const remainingKm = Math.max(0, activeWalk.distanceTotalKm - activeWalk.distanceDoneKm);
   const progressPct = Math.min(
@@ -151,27 +167,24 @@ export default function ActiveWalkScreen() {
       {/* Interactive Walk Map */}
       <View style={styles.mapWrap}>
         <MomentsMap
-          routes={[{ id: route.id, title: route.title, coords }]}
-          moments={routeMoments.map((m) => ({
-            id: m.id,
-            title: m.title,
-            coord: toLatLng(m.geometry),
-            imageUrl: resolveMapImageUri(m.imageUri, m.thumbnailUri),
-          }))}
+          routes={mapRoutes}
+          moments={mapMoments}
           selectedRouteId={route.id}
           userCoord={userCoord}
           focusCoord={userCoord}
-          focusBoundsCoords={activeWalk.trackIndex === 0 ? coords : null}
+          focusBoundsCoords={activeWalk.distanceDoneKm === 0 ? coords : null}
           showPois={false}
           interactiveControls={false}
           onSelectMomentCluster={(ids) => {
             const matched = ids
               .map((id) => routeMoments.find((m) => m.id === id))
               .filter((m): m is Moment => Boolean(m));
-            setPopupMoments(matched);
-            setPopupIndex(0);
+            if (matched.length > 0) {
+              setSelectedMoments(matched);
+              setSelectedIndex(0);
+            }
           }}
-          onMapTap={() => setPopupMoments([])}
+          onMapTap={() => setSelectedMoments([])}
         />
 
         {/* Direction / Paused Overlay Card */}
@@ -208,97 +221,13 @@ export default function ActiveWalkScreen() {
         </View>
 
         {/* Explore App Floating Chip */}
-        {!popupMoment ? (
-          <Pressable
-            onPress={() => router.replace('/(tabs)')}
-            style={styles.exploreChip}
-            accessibilityLabel="Explorar aplicação">
-            <Compass size={15} color={COLORS.primary} />
-            <Text style={styles.exploreChipText}>Explorar aplicação</Text>
-          </Pressable>
-        ) : null}
-
-        {/* Floating Moment / Stacked Cluster Pop-up (Figma 523:84) */}
-        {popupMoment ? (
-          <View style={styles.popupWrap}>
-            <View style={styles.popupCard}>
-              <Pressable
-                onPress={() => setPopupMoments([])}
-                style={styles.popupClose}
-                accessibilityLabel="Fechar pop-up">
-                <X size={16} color={COLORS.primary} />
-              </Pressable>
-              <Text style={styles.popupOverline}>
-                {popupMoments.length > 1
-                  ? `${popupMoments.length} MOMENTOS NESTE LOCAL · ${popupIndex + 1}/${popupMoments.length}`
-                  : 'PERTO DE TI · 120 M'}
-              </Text>
-              <View style={styles.popupRow}>
-                <Image
-                  source={
-                    typeof popupMoment.imageUri === 'number'
-                      ? popupMoment.imageUri
-                      : { uri: popupMoment.imageUri }
-                  }
-                  style={styles.popupThumb}
-                  contentFit="cover"
-                />
-                <View style={styles.popupBody}>
-                  {popupMoment.category ? (
-                    <Text style={styles.popupCategory}>{popupMoment.category.toUpperCase()}</Text>
-                  ) : null}
-                  <Text style={styles.popupTitle} numberOfLines={1}>
-                    {popupMoment.title}
-                  </Text>
-                  <Text style={styles.popupLoc} numberOfLines={1}>
-                    {popupMoment.locationName}
-                  </Text>
-                  <Text style={styles.popupDesc} numberOfLines={2}>
-                    {popupMoment.description}
-                  </Text>
-                </View>
-              </View>
-              <View style={styles.popupFooter}>
-                <Text style={styles.popupAuthor} numberOfLines={1}>
-                  {popupMoment.authorName} · {formatRelativeTime(popupMoment.createdAt)}
-                </Text>
-                <View style={styles.popupFooterBtns}>
-                  {popupMoments.length > 1 ? (
-                    <View style={styles.pagerRow}>
-                      <Pressable
-                        onPress={() =>
-                          setPopupIndex(
-                            (i) => (i - 1 + popupMoments.length) % popupMoments.length
-                          )
-                        }
-                        style={styles.pagerBtn}
-                        accessibilityLabel="Momento anterior">
-                        <ChevronLeft size={15} color={COLORS.primary} />
-                      </Pressable>
-                      <Pressable
-                        onPress={() =>
-                          setPopupIndex((i) => (i + 1) % popupMoments.length)
-                        }
-                        style={styles.pagerBtn}
-                        accessibilityLabel="Momento seguinte">
-                        <ChevronRight size={15} color={COLORS.primary} />
-                      </Pressable>
-                    </View>
-                  ) : null}
-                  <Pressable
-                    onPress={() => {
-                      const target = popupMoment;
-                      setPopupMoments([]);
-                      setDetailMoment(target);
-                    }}
-                    style={styles.popupViewBtn}>
-                    <Text style={styles.popupViewText}>Ver momento</Text>
-                  </Pressable>
-                </View>
-              </View>
-            </View>
-          </View>
-        ) : null}
+        <Pressable
+          onPress={() => router.replace('/(tabs)')}
+          style={styles.exploreChip}
+          accessibilityLabel="Explorar aplicação">
+          <Compass size={15} color={COLORS.primary} />
+          <Text style={styles.exploreChipText}>Explorar aplicação</Text>
+        </Pressable>
       </View>
 
       {/* Sticky Capture Footer */}
@@ -314,11 +243,11 @@ export default function ActiveWalkScreen() {
         </Text>
       </View>
 
-      {/* Moment Detail Modal (Figma 511:550) */}
+      {/* Moment Detail Modal */}
       <ModalDialog
         visible={Boolean(detailMoment)}
         title={detailMoment?.title ?? 'Momento da comunidade'}
-        onClose={() => setDetailMoment(null)}>
+        onClose={() => setSelectedMoments([])}>
         {detailMoment ? (
           <View style={styles.detailContent}>
             <Image
@@ -330,35 +259,74 @@ export default function ActiveWalkScreen() {
               style={styles.detailPhoto}
               contentFit="cover"
             />
-            <Text style={styles.detailMeta}>
-              {detailMoment.authorName} · {formatRelativeTime(detailMoment.createdAt)}
-            </Text>
-            <Text style={styles.detailProximity}>
-              {detailMoment.locationName} · A 120 m de ti
-            </Text>
+            <View style={styles.detailMetaRow}>
+              <Text style={styles.detailMeta}>
+                {detailMoment.authorName} · {formatRelativeTime(detailMoment.createdAt)}
+              </Text>
+              {detailMoment.category ? (
+                <Text style={styles.detailCatBadge}>{detailMoment.category}</Text>
+              ) : null}
+            </View>
+            <View style={styles.detailLocationRow}>
+              <MapPin size={14} color={COLORS.primary} />
+              <Text style={styles.detailLocationText}>{detailMoment.locationName}</Text>
+            </View>
             <Text style={styles.detailDesc}>{detailMoment.description}</Text>
 
-            <Button
-              label={detailPlaceSaved ? 'Local guardado' : 'Guardar este local'}
-              variant="outline"
-              size="sm"
-              icon={
-                <Bookmark
-                  size={15}
-                  color={COLORS.primary}
-                  fill={detailPlaceSaved ? COLORS.primary : 'none'}
-                />
-              }
-              onPress={() => toggleSavePlace(detailPlaceKey)}
-            />
-            <Button
-              label="Partilhar a minha experiência"
-              size="md"
-              onPress={() => {
-                setDetailMoment(null);
-                router.push('/capture');
-              }}
-            />
+            {selectedMoments.length > 1 ? (
+              <View style={styles.pagerRow}>
+                <Text style={styles.pagerLabel}>
+                  Momento {selectedIndex + 1} de {selectedMoments.length} neste local
+                </Text>
+                <View style={styles.pagerBtns}>
+                  <Pressable
+                    onPress={() =>
+                      setSelectedIndex(
+                        (i) => (i - 1 + selectedMoments.length) % selectedMoments.length
+                      )
+                    }
+                    style={styles.pagerBtn}
+                    accessibilityLabel="Momento anterior">
+                    <ChevronLeft size={15} color={COLORS.primary} />
+                  </Pressable>
+                  <Pressable
+                    onPress={() =>
+                      setSelectedIndex((i) => (i + 1) % selectedMoments.length)
+                    }
+                    style={styles.pagerBtn}
+                    accessibilityLabel="Momento seguinte">
+                    <ChevronRight size={15} color={COLORS.primary} />
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
+
+            <View style={styles.modalActions}>
+              <Button
+                label={detailPlaceSaved ? 'Local guardado' : 'Guardar local'}
+                variant="outline"
+                size="md"
+                icon={
+                  <Bookmark
+                    size={15}
+                    color={COLORS.primary}
+                    fill={detailPlaceSaved ? COLORS.primary : 'none'}
+                  />
+                }
+                onPress={() => toggleSavePlace(detailPlaceKey)}
+                style={{ flex: 1 }}
+              />
+              <Button
+                label="Ver detalhes"
+                size="md"
+                onPress={() => {
+                  const targetId = detailMoment.id;
+                  setSelectedMoments([]);
+                  router.push({ pathname: '/moment/[id]', params: { id: targetId } });
+                }}
+                style={{ flex: 1 }}
+              />
+            </View>
           </View>
         ) : null}
       </ModalDialog>
@@ -513,73 +481,6 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   exploreChipText: { fontFamily: FONTS.heading, fontSize: 12, color: COLORS.primary },
-  popupWrap: {
-    position: 'absolute',
-    left: SPACING.md,
-    right: SPACING.md,
-    bottom: SPACING.sm,
-  },
-  popupCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 14,
-    gap: 8,
-    shadowColor: '#000',
-    shadowOpacity: 0.16,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 6,
-  },
-  popupClose: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    width: 32,
-    height: 32,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.tintSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 2,
-  },
-  popupOverline: { fontFamily: FONTS.heading, fontSize: 10, color: COLORS.textMuted },
-  popupRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-  popupThumb: { width: 82, height: 82, borderRadius: RADIUS.sm, backgroundColor: COLORS.tintGreen },
-  popupBody: { flex: 1, gap: 2, paddingRight: 26 },
-  popupCategory: { fontFamily: FONTS.heading, fontSize: 10, color: COLORS.secondary },
-  popupTitle: { fontFamily: FONTS.heading, fontSize: 14, color: COLORS.primary },
-  popupLoc: { fontFamily: FONTS.subheading, fontSize: 12, color: COLORS.text },
-  popupDesc: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textMuted },
-  popupFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    marginTop: 2,
-  },
-  popupAuthor: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textMuted, flex: 1 },
-  popupFooterBtns: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  pagerRow: { flexDirection: 'row', gap: 4 },
-  pagerBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: RADIUS.sm,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.tintSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  popupViewBtn: {
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-  },
-  popupViewText: { fontFamily: FONTS.heading, fontSize: 12, color: COLORS.primary },
   footer: {
     backgroundColor: COLORS.background,
     paddingHorizontal: SPACING.md,
@@ -597,9 +498,45 @@ const styles = StyleSheet.create({
   },
   detailContent: { gap: 10 },
   detailPhoto: { width: '100%', height: 185, borderRadius: RADIUS.sm, backgroundColor: COLORS.tintGreen },
-  detailMeta: { fontFamily: FONTS.subheading, fontSize: 12, color: COLORS.textMuted },
-  detailProximity: { fontFamily: FONTS.heading, fontSize: 13, color: COLORS.primary },
+  detailMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  detailMeta: { fontFamily: FONTS.subheading, fontSize: 12, color: COLORS.textMuted, flex: 1 },
+  detailCatBadge: {
+    fontFamily: FONTS.subheading,
+    fontSize: 11,
+    color: COLORS.primary,
+    backgroundColor: COLORS.tintGreen,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: RADIUS.pill,
+  },
+  detailLocationRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  detailLocationText: { fontFamily: FONTS.heading, fontSize: 13, color: COLORS.primary, flex: 1 },
   detailDesc: { fontFamily: FONTS.regular, fontSize: 14, color: COLORS.text, lineHeight: 20 },
+  pagerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingTop: 2,
+  },
+  pagerLabel: { fontFamily: FONTS.subheading, fontSize: 12, color: COLORS.textMuted },
+  pagerBtns: { flexDirection: 'row', gap: 6 },
+  pagerBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.tintSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalActions: { flexDirection: 'row', gap: 10, marginTop: 2 },
   confirmBody: { fontFamily: FONTS.regular, fontSize: 14, color: COLORS.textMuted, lineHeight: 20 },
   confirmActions: { flexDirection: 'row', gap: 10 },
 });

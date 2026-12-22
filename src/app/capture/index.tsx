@@ -23,7 +23,7 @@ import { MOCK_ROUTES } from '@/mocks/data';
 import { MOCK_IMAGES, MockImageKey } from '@/mocks/images';
 import { useAppStore } from '@/store/useAppStore';
 import { COLORS, FONTS, RADIUS, SPACING } from '@/theme/tokens';
-import { lineToLatLngs } from '@/types/geo';
+import { interpolatePointAlongLine, lineToLatLngs } from '@/types/geo';
 import {
   MAX_MOMENT_PHOTOS,
   MAX_MOMENT_VIDEOS,
@@ -86,7 +86,11 @@ export default function CaptureScreen() {
   }
 
   const coords = lineToLatLngs(route.geometry);
-  const fallbackCoord = coords[Math.min(activeWalk.trackIndex, Math.max(0, coords.length - 1))] ?? {
+  const walkProgress =
+    activeWalk.distanceTotalKm > 0
+      ? Math.min(1, activeWalk.distanceDoneKm / activeWalk.distanceTotalKm)
+      : 0;
+  const fallbackCoord = interpolatePointAlongLine(coords, walkProgress) ?? {
     latitude: 40.6694,
     longitude: -8.6363,
   };
