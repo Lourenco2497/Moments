@@ -9,9 +9,11 @@
     "scheme": "moments",
     "userInterfaceStyle": "light",
     "ios": {
+      "bundleIdentifier": "pt.ua.moments",
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "pt.ua.moments",
       "adaptiveIcon": {
         "backgroundColor": "#0D5931",
         "foregroundImage": "./assets/images/moments-icon.png",

@@ -6,19 +6,25 @@ import {
   Manrope_700Bold,
   useFonts as useManrope,
 } from '@expo-google-fonts/manrope';
-import { Stack } from 'expo-router';
+import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ActionFeedbackToast } from '@/components/ui/ActionFeedbackToast';
 import { useWalkTicker } from '@/hooks/useWalkTicker';
+import { useAppStore } from '@/store/useAppStore';
 
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   useWalkTicker();
+
+  const router = useRouter();
+  const segments = useSegments();
+  const hasSeenWelcome = useAppStore((s) => s.hasSeenWelcome);
+  const [hydrated, setHydrated] = useState(() => useAppStore.persist.hasHydrated());
 
   const [fredokaLoaded] = useFredoka({ Fredoka_600SemiBold });
   const [manropeLoaded] = useManrope({
@@ -29,12 +35,23 @@ export default function RootLayout() {
   });
 
   const fontsReady = fredokaLoaded && manropeLoaded;
+  const needsWelcome = !hasSeenWelcome && segments[0] !== '(auth)';
 
   useEffect(() => {
-    if (fontsReady) {
-      SplashScreen.hideAsync();
+    const unsub = useAppStore.persist.onFinishHydration(() => {
+      setHydrated(true);
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (!fontsReady || !hydrated) return;
+    if (needsWelcome) {
+      router.replace('/(auth)/welcome');
+      return;
     }
-  }, [fontsReady]);
+    SplashScreen.hideAsync();
+  }, [fontsReady, hydrated, needsWelcome, router]);
 
   if (!fontsReady) return null;
 

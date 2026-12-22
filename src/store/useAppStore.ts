@@ -55,6 +55,7 @@ const safeStorage: StateStorage = {
 
 export interface AppState {
   currentUser: User | null;
+  hasSeenWelcome: boolean;
   moments: Moment[];
   commentsByMomentId: Record<string, MomentComment[]>;
   savedRouteIds: string[];
@@ -136,6 +137,7 @@ export interface AppState {
 
 const initialSeedState = {
   currentUser: MOCK_USER,
+  hasSeenWelcome: false,
   moments: MOCK_MOMENTS,
   commentsByMomentId: MOCK_COMMENTS,
   savedRouteIds: ['route-passadicos-ria'],
@@ -164,10 +166,11 @@ export const useAppStore = create<AppState>()(
     (set, get) => ({
       ...initialSeedState,
 
-      loginDemo: (user) => set({ currentUser: user ?? MOCK_USER }),
+      loginDemo: (user) => set({ currentUser: user ?? MOCK_USER, hasSeenWelcome: true }),
       logout: () =>
         set({
           currentUser: null,
+          hasSeenWelcome: false,
           activeWalk: null,
           walkPausedForCapture: false,
           publishDraft: null,
@@ -614,7 +617,7 @@ export const useAppStore = create<AppState>()(
     }),
     {
       name: 'moments-store-v1',
-      version: 5,
+      version: 6,
       storage: createJSONStorage(() => safeStorage),
       migrate: (persistedState, version) => {
         let next = (persistedState ?? {}) as Partial<AppState>;
@@ -655,10 +658,17 @@ export const useAppStore = create<AppState>()(
               typeof next.demoPasswordUpdatedAt === 'string' ? next.demoPasswordUpdatedAt : null,
           };
         }
+        if (version < 6) {
+          next = {
+            ...next,
+            hasSeenWelcome: false,
+          };
+        }
         return next;
       },
       partialize: (state) => ({
         currentUser: state.currentUser,
+        hasSeenWelcome: state.hasSeenWelcome,
         moments: state.moments,
         commentsByMomentId: state.commentsByMomentId,
         savedRouteIds: state.savedRouteIds,

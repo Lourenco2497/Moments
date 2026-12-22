@@ -602,3 +602,18 @@ test('walk moments stay out of vertical feed posts while feed posts appear', () 
 
   useAppStore.getState().resetDemo();
 });
+
+test('hasSeenWelcome gates initial app entry until login or demo entry and resets on logout', () => {
+  useAppStore.getState().resetDemo();
+  assert.equal(useAppStore.getState().hasSeenWelcome, false);
+
+  useAppStore.getState().loginDemo();
+  assert.equal(useAppStore.getState().hasSeenWelcome, true);
+
+  useAppStore.getState().logout();
+  assert.equal(useAppStore.getState().hasSeenWelcome, false);
+  assert.equal(useAppStore.getState().currentUser, null);
+
+  useAppStore.getState().resetDemo();
+  assert.equal(useAppStore.getState().hasSeenWelcome, false);
+});
