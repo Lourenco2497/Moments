@@ -81,22 +81,27 @@ export default function NovidadesScreen() {
   const [postSubmitError, setPostSubmitError] = useState('');
   const [postSubmitting, setPostSubmitting] = useState(false);
 
-  const publicMoments = useMemo(
+  const publicRouteMoments = useMemo(
     () => moments.filter((m) => m.visibility !== 'private'),
+    [moments]
+  );
+
+  const feedPosts = useMemo(
+    () => moments.filter((m) => m.visibility !== 'private' && m.source !== 'walk'),
     [moments]
   );
 
   const featuredRoutes = useMemo(() => {
     return MOCK_ROUTES.map((route) => ({
       route,
-      momentsCount: publicMoments.filter((m) => m.routeId === route.id).length,
+      momentsCount: publicRouteMoments.filter((m) => m.routeId === route.id).length,
     }));
-  }, [publicMoments]);
+  }, [publicRouteMoments]);
 
   const filteredMoments = useMemo(() => {
-    if (activeFilter === 'Para ti') return publicMoments;
+    if (activeFilter === 'Para ti') return feedPosts;
     if (activeFilter === 'Perto da Barra') {
-      return publicMoments.filter(
+      return feedPosts.filter(
         (m) =>
           m.routeId === 'route-costa-nova' ||
           m.routeId === 'route-ciclovia-aveiro-barra' ||
@@ -104,8 +109,8 @@ export default function NovidadesScreen() {
           m.locationName.toLowerCase().includes('costa nova')
       );
     }
-    return publicMoments.filter((m) => m.category === activeFilter);
-  }, [publicMoments, activeFilter]);
+    return feedPosts.filter((m) => m.category === activeFilter);
+  }, [feedPosts, activeFilter]);
 
   const handleShare = async (moment: Moment) => {
     const shareMessage = `${moment.title} — ${moment.locationName} (Moments Aveiro)`;
@@ -191,6 +196,7 @@ export default function NovidadesScreen() {
           geometry: fromLatLng(midpoint),
           category: postCategory,
           visibility: 'public',
+          source: 'feed',
         },
         demoFlags
       );

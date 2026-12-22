@@ -569,3 +569,36 @@ test('clusterMapMoments merges newly published nearby moments into the closest s
   assert.equal(stacked.primaryImageUrl, 'https://example.com/mock.jpg');
   assert.equal(stacked.secondaryImageUrl, 'https://example.com/mock.jpg');
 });
+
+test('walk moments stay out of vertical feed posts while feed posts appear', () => {
+  useAppStore.getState().resetDemo();
+
+  const walkMoment = {
+    ...MOCK_MOMENTS[0],
+    id: 'moment-walk-only',
+    visibility: 'public' as const,
+    source: 'walk' as const,
+    createdAt: new Date().toISOString(),
+  };
+  const feedPost = {
+    ...MOCK_MOMENTS[0],
+    id: 'moment-feed-post',
+    visibility: 'public' as const,
+    source: 'feed' as const,
+    createdAt: new Date().toISOString(),
+  };
+
+  useAppStore.getState().addMoment(walkMoment);
+  useAppStore.getState().addMoment(feedPost);
+
+  const all = useAppStore.getState().moments;
+  const routeMoments = all.filter((m) => m.visibility !== 'private');
+  const feedPosts = all.filter((m) => m.visibility !== 'private' && m.source !== 'walk');
+
+  assert.ok(routeMoments.some((m) => m.id === 'moment-walk-only'));
+  assert.ok(routeMoments.some((m) => m.id === 'moment-feed-post'));
+  assert.ok(!feedPosts.some((m) => m.id === 'moment-walk-only'));
+  assert.ok(feedPosts.some((m) => m.id === 'moment-feed-post'));
+
+  useAppStore.getState().resetDemo();
+});

@@ -48,7 +48,7 @@ export default function CaptureFeedbackScreen() {
           <Text style={styles.helper}>
             {isPrivate
               ? 'Podes consultá-lo a qualquer altura no teu perfil pessoal.'
-              : 'Já está disponível no feed da comunidade e associado ao percurso.'}
+              : 'Já está disponível no mapa e associado ao percurso.'}
           </Text>
 
           {moment ? (

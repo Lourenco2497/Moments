@@ -74,6 +74,7 @@ export interface Moment {
   geometry: GeoPoint;
   category?: string;
   visibility: 'public' | 'private';
+  source?: 'walk' | 'feed';
   createdAt: string;
   likesCount: number;
   likedByMe?: boolean;

@@ -220,6 +220,7 @@ export default function CaptureDetailsScreen() {
           geometry: fromLatLng(publishDraft.coordinate),
           category: publishDraft.category === 'Nenhuma' ? undefined : publishDraft.category,
           visibility: publishDraft.visibility,
+          source: 'walk',
         },
         demoFlags
       );
@@ -418,7 +419,7 @@ export default function CaptureDetailsScreen() {
               </Text>
               <Text style={styles.locMeta}>
                 {isPublic
-                  ? 'Visível no feed e no mapa da comunidade.'
+                  ? 'Visível no mapa e no percurso da comunidade.'
                   : 'Guardado apenas no teu perfil pessoal.'}
               </Text>
             </View>
